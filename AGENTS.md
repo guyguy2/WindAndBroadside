@@ -1,0 +1,26 @@
+# Wind & Broadside - Repository AGENTS.md
+
+Repo-specific contract for **Wind & Broadside** (`com.happypuppy.windandbroadside`). Workspace rules in `/Users/guy/dev/android/AGENTS.md` and `/Users/guy/dev/android/games/AGENTS.md` also apply; this file takes precedence for Wind & Broadside decisions.
+
+## Identity & Stack
+- **Package ID:** `com.happypuppy.windandbroadside`
+- **Engine:** libGDX `1.14.2` (Kotlin, JVM `17` target), AGP `9.5.2` (built-in Kotlin; never apply `org.jetbrains.kotlin.android`), Gradle `9.9.2` (daemon pinned to JDK 21 in `gradle/gradle-daemon-jvm.properties`)
+- **SDK Floor:** `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`
+- **Viewport & Orientation:** `sensorLandscape` with `ExtendViewport(960f, 540f)` (Y-up world coordinates; cover-aspect backdrops)
+- **Permissions:** Zero `INTERNET` permission. 100% offline-first, no ads, no analytics, no telemetry.
+
+## Architecture & Pure-Kotlin Rules
+- `app/src/main/java/com/happypuppy/windandbroadside/sim/` and `ui/StartupSplashController.kt` MUST have zero `android.*` or `com.badlogic.gdx.*` imports so `./gradlew :app:testDebugUnitTest` executes deterministically on the JVM.
+- `SpriteBatch.end()` disables `GL_BLEND`. Always call `GameUiPrimitives.enableAlphaBlend()` before blended `ShapeRenderer` passes.
+- Keep `render()` allocation-free using pre-allocated scratch objects and pooled/reusable buffers, and dispose every `Texture`, `BitmapFont`, `SpriteBatch`, `ShapeRenderer`, `Sound`, and `Music` in `dispose()`.
+- Always stop looping `loop_ocean_waves.wav` and `loop_wind_gust.wav` and music cleanly on `PAUSED`, `VICTORY`, `DEFEAT`, `READY`, and Android `onPause()`.
+
+## Build, Test & Emulator Commands
+- Run Gradle with Android Studio JBR:
+  ```bash
+  JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+  ```
+- Target `Pixel_10` explicitly on port `5564` (`-s emulator-5564`), never bare `adb`, never physical phones.
+- Verify 16 KB ELF alignment (`align 2**14` or `2**16`) on `lib/arm64-v8a/*.so` and `x86_64` inside release APK/AABs.
+- Never use emojis or em dashes (U+2014) in code, comments, commit messages, or docs. Never push to remote or publish to Play without explicit approval.
