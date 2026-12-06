@@ -483,7 +483,7 @@ class NavalHudAndModals(
         batch.begin()
         val flagship = sprites.sprite("ship_flagship_blue")
         batch.draw(flagship, 456f, 412f, 48f, 64f)
-        GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "WIND & BROADSIDE", 480f, 384f, 1.15f, GameUiPalette.TEXT_PRIMARY)
+        GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "ART OF WAR: HIGH SEAS", 480f, 384f, 0.98f, GameUiPalette.TEXT_PRIMARY)
         GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "16-Bit Age of Sail Naval Strategy", 480f, 352f, 0.70f, GameUiPalette.TEXT_SECONDARY)
         val totalStars = engine.saveData.campaignStars.values.sum()
         GameUiPrimitives.drawCenteredText(
@@ -829,7 +829,7 @@ class NavalHudAndModals(
         val lh = lw * (logo.height.toFloat() / maxOf(1, logo.width))
         batch.draw(logo, aboutCard.centerX - lw * 0.5f, 412f - lh * 0.5f, lw, lh)
 
-        GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "Wind & Broadside", aboutCard.centerX, 330f, 0.88f, GameUiPalette.TEXT_PRIMARY)
+        GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "Art of War: High Seas", aboutCard.centerX, 330f, 0.80f, GameUiPalette.TEXT_PRIMARY)
         GameUiPrimitives.drawCenteredText(
             batch,
             sprites.font,
@@ -894,7 +894,7 @@ class NavalHudAndModals(
             val txtCol = Color(0.97f, 0.98f, 0.99f, ca)
             val secCol = Color(0.13f, 0.83f, 0.93f, ca)
             GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "HAPPY PUPPY APPS PRESENTS", 480f, 232f, 0.72f, secCol)
-            GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "WIND & BROADSIDE", 480f, 190f, 1.05f, txtCol)
+            GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "ART OF WAR: HIGH SEAS", 480f, 190f, 0.92f, txtCol)
             GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "TAP TO SKIP", 480f, 92f, 0.60f, Color(0.58f, 0.64f, 0.72f, ca))
             batch.end()
 

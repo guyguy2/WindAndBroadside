@@ -1,4 +1,4 @@
-Initial 1.0.0 release of Wind & Broadside:
+Initial 1.0.0 (2) release of Art of War: High Seas:
 - Three-scale real-time naval warfare: Strategic Chart, Broadside Sailing, and Cutaway Deck Boarding
 - 10 handcrafted campaigns against 6 AI Admirals plus a seeded Custom Sea Generator
 - Dual rulesets: Admiral 16-Bit and strict Classic 1987 with Fog of War

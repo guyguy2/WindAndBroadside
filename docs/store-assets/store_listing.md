@@ -1,4 +1,4 @@
-# Wind & Broadside - Google Play Store Listing & App Content Reference (`en-US`)
+# Art of War: High Seas - Google Play Store Listing & App Content Reference (`en-US`)
 
 - **Package:** `com.happypuppy.windandbroadside`
 - **App type:** Game · Free
@@ -11,9 +11,9 @@
 
 ## 1. Main Store Listing (`en-US`)
 
-### App name (16 / 30 chars)
+### App name (21 / 30 chars)
 ```text
-Wind & Broadside
+Art of War: High Seas
 ```
 
 ### Short description (77 / 80 chars)
@@ -22,7 +22,7 @@ See `short_desc.txt`.
 ### Full description (1473 / 4,000 chars)
 See `full_desc.txt`.
 
-### Release notes for `1.0.0 (1)` (427 / 500 chars)
+### Release notes for `1.0.0 (2)` (432 / 500 chars)
 See `release_notes.txt`.
 
 ---

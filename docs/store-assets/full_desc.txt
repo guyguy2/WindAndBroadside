@@ -1,4 +1,4 @@
-Wind & Broadside is a continuous real-time Age of Sail naval strategy game built across three connected scales: strategic nautical charting, top-down broadside sailing, and side-view cutaway deck boarding.
+Art of War: High Seas is a continuous real-time Age of Sail naval strategy game built across three connected scales: strategic nautical charting, top-down broadside sailing, and side-view cutaway deck boarding.
 
 THREE CONNECTED SCALES OF NAVAL WARFARE
 - Strategic Nautical Chart: Command Frigates, Ships of the Line, and Flagships around shoals and reefs, escort supply-carrying Merchant Ships, raid hostile convoys, and seize the Black Crown.
