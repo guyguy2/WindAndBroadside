@@ -1,0 +1,6 @@
+Initial 1.0.0 release of Wind & Broadside:
+- Three-scale real-time naval warfare: Strategic Chart, Broadside Sailing, and Cutaway Deck Boarding
+- 10 handcrafted campaigns against 6 AI Admirals plus a seeded Custom Sea Generator
+- Dual rulesets: Admiral 16-Bit and strict Classic 1987 with Fog of War
+- Original 16-bit shanty soundtrack, ocean audio loops, haptics, and Reduced Motion
+- 100% offline, zero ads, and zero tracking

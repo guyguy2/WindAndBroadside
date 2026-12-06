@@ -1,0 +1,18 @@
+Wind & Broadside is a continuous real-time Age of Sail naval strategy game built across three connected scales: strategic nautical charting, top-down broadside sailing, and side-view cutaway deck boarding.
+
+THREE CONNECTED SCALES OF NAVAL WARFARE
+- Strategic Nautical Chart: Command Frigates, Ships of the Line, and Flagships around shoals and reefs, escort supply-carrying Merchant Ships, raid hostile convoys, and seize the Black Crown.
+- Top-Down Broadside Sailing: Steer with a color-coded Touch-Vector Wind Arc, adjust FURL / BATTLE / FULL sails, cycle ROUND, CHAIN, and GRAPE shot to target Hull, Sails, or Crew, and rake enemy sterns.
+- Cutaway Deck Boarding: Direct Sailors and Marines across five deck zones using CHARGE, HOLD, VOLLEY, RETREAT, or Quick Resolve to capture enemy ships intact.
+
+10 CAMPAIGNS, 6 AI ADMIRALS & CUSTOM SEA GENERATOR
+- Battle six distinct AI Admirals from Cadet Trials to Trafalgar and North Sea Chase.
+- Choose Admiral 16-Bit (with optional AI Wingman Helmsman and auto-pause on contact) or Classic 1987 rulesets, plus a seeded Custom Sea Generator.
+
+16-BIT AUDIO & ACCESSIBILITY
+- Original FM/chiptune shanty and combat tracks, cooldown-throttled naval SFX, haptics, and Reduced Motion support.
+
+100% OFFLINE & AD-FREE
+Zero ads, zero accounts, zero tracking, and zero internet permission required. Your campaigns and naval preferences stay privately on your device.
+
+Source code & feedback: https://github.com/guyguy2/WindAndBroadside
