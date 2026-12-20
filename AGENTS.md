@@ -3,7 +3,7 @@
 Repo-specific contract for **Wind & Broadside** (`com.happypuppy.windandbroadside`). Workspace rules in `/Users/guy/dev/android/AGENTS.md` and `/Users/guy/dev/android/games/AGENTS.md` also apply; this file takes precedence for Wind & Broadside decisions.
 
 ## Identity & Stack
-- **Package ID:** `com.happypuppy.windandbroadside`
+- **Play display name:** `Art of War: High Seas` (repo `wind-and-broadside`, package `com.happypuppy.windandbroadside`)
 - **Engine:** libGDX `1.14.2` (Kotlin, JVM `17` target), AGP `9.5.2` (built-in Kotlin; never apply `org.jetbrains.kotlin.android`), Gradle `9.9.2` (daemon pinned to JDK 21 in `gradle/gradle-daemon-jvm.properties`)
 - **SDK Floor:** `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`
 - **Viewport & Orientation:** `sensorLandscape` with `ExtendViewport(960f, 540f)` (Y-up world coordinates; cover-aspect backdrops)
@@ -26,7 +26,4 @@ Repo-specific contract for **Wind & Broadside** (`com.happypuppy.windandbroadsid
 - Never use emojis or em dashes (U+2014) in code, comments, commit messages, or docs. Never push to remote or publish to Play without explicit approval.
 
 ## Agent Execution
-
-- Use subagents (`invoke_subagent`, `run_workflow`, `/swarm`) and/or Rex panes running separate `agy` instances (`rex split` / `rex window new ... -- agy -i "..."` or `agy -p "..."`) as needed when parallelism, context isolation, or a live monitorable session makes sense. Skip delegation for trivial edits; isolate concurrent writers via `workspace: "share"` or `git worktree add`, and follow `/Users/guy/dev/android/AGENTS.md` (Section 4) and `android-orchestration`.
-- Prompt the user **one decision or action at a time** (multiple choice via `ask_question` when available, with `(Recommended)` first and a brief reason; see `/Users/guy/dev/android/AGENTS.md` Section 5).
-- **UI Controls:** Prefer clear, recognizable icons over text labels in buttons, toolbars, and compact controls whenever the meaning is obvious (pair icon-only controls with localized `contentDescription`, tooltips where helpful, and `>= 48.dp` touch targets; keep concise text only when an icon alone would be ambiguous).
+Follow [../AGENTS.md](../AGENTS.md) (`games/AGENTS.md`) Section 6 for subagents, Rex panes, one-at-a-time prompting, and UI icon-over-text rules.

@@ -1,5 +1,7 @@
 # Art of War: High Seas
 
+Play display name: **Art of War: High Seas** (repo: `wind-and-broadside`, package: `com.happypuppy.windandbroadside`).
+
 16-bit libGDX (Kotlin) Age of Sail naval strategy, tactical broadside sailing, and cutaway deck-boarding spiritual successor to *The Ancient Art of War at Sea* (1987, Evryware / Broderbund), built for Android phones.
 
 ## Heritage & Three-Scale Naval Warfare
