@@ -818,6 +818,7 @@ class NavalHudAndModals(
         GameUiPrimitives.drawModalBackdropAndCard(shapes, leftX, bottomY, worldW, worldH, aboutCard, GameUiPalette.ACCENT_PRIMARY)
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
+        GameUiPrimitives.drawRoundedRectFilled(shapes, aboutCard.centerX - 220f, 250f, 440f, 28f, 14f, GameUiPalette.SURFACE_ELEVATED)
         GameUiPrimitives.drawButtonFilled(shapes, btnAboutPrivacy, GameUiPalette.SURFACE_ELEVATED, 10f)
         GameUiPrimitives.drawButtonFilled(shapes, btnAboutRate, GameUiPalette.SURFACE_ELEVATED, 10f)
         GameUiPrimitives.drawButtonFilled(shapes, btnAboutClose, GameUiPalette.ACCENT_PRIMARY, 12f)
@@ -830,24 +831,38 @@ class NavalHudAndModals(
         batch.draw(logo, aboutCard.centerX - lw * 0.5f, 412f - lh * 0.5f, lw, lh)
 
         GameUiPrimitives.drawCenteredText(batch, sprites.font, layout, "Art of War: High Seas", aboutCard.centerX, 330f, 0.80f, GameUiPalette.TEXT_PRIMARY)
+        val versionText = "v${buildInfo.versionName} (${buildInfo.versionCode}) - Happy Puppy Apps - MIT (c) 2026 guyguy2"
+        val baseVerScale = 0.49f
+        sprites.font.data.setScale(baseVerScale)
+        layout.setText(sprites.font, versionText)
+        val verScale = if (layout.width > aboutCard.w - 40f && layout.width > 0f) {
+            baseVerScale * ((aboutCard.w - 40f) / layout.width)
+        } else {
+            baseVerScale
+        }
         GameUiPrimitives.drawCenteredText(
             batch,
             sprites.font,
             layout,
-            "v${buildInfo.versionName} (${buildInfo.versionCode})  -  MIT License (c) 2026 guyguy2",
+            versionText,
             aboutCard.centerX,
             296f,
-            0.56f,
+            verScale,
             GameUiPalette.TEXT_SECONDARY,
         )
+        val trustText = "Offline - Ad-free - No data collected"
+        val baseTrustScale = 0.62f
+        sprites.font.data.setScale(baseTrustScale)
+        layout.setText(sprites.font, trustText)
+        val trustScale = if (layout.width > 416f && layout.width > 0f) baseTrustScale * (416f / layout.width) else baseTrustScale
         GameUiPrimitives.drawCenteredText(
             batch,
             sprites.font,
             layout,
-            "Offline-first - No data collected",
+            trustText,
             aboutCard.centerX,
             264f,
-            0.62f,
+            trustScale,
             GameUiPalette.ACCENT_SUCCESS,
         )
         GameUiPrimitives.drawCenteredText(
