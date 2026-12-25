@@ -434,7 +434,7 @@ class NavalInputController(
                 audio.playUiTap(engine.settings)
                 onRateApp()
             }
-            hud.btnAboutClose.contains(wx, wy) || !hud.aboutCard.contains(wx, wy) -> {
+            hud.btnAboutClose.contains(wx, wy) || hud.btnAboutTopClose.contains(wx, wy) || !hud.aboutCard.contains(wx, wy) -> {
                 audio.playUiTap(engine.settings)
                 engine.showAboutModal = false
             }
