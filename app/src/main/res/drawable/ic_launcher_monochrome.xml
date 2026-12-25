@@ -4,19 +4,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Anchor ring (evenOdd cutout) -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M33,66 L70,34 L74,39 L37,71 Z" />
+        android:fillType="evenOdd"
+        android:pathData="M54,30 a5.5,5.5 0 1 0 0.01,0 Z M54,32.5 a3.0,3.0 0 1 1 -0.01,0 Z" />
+    <!-- Vertical shank & horizontal stock -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,39 V73 M42,45 H66" />
+    <!-- Curved anchor flukes -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:pathData="M36,59 C38,70 45,75 54,75 C63,75 70,70 72,59" />
+    <!-- Fluke tips -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M75,66 L38,34 L34,39 L71,71 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M43,40 L65,40 L65,44 L43,44 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M52,34 L56,34 L56,72 L52,72 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M37,61 L42,58 C44,66 49,70 54,70 C59,70 64,66 66,58 L71,61 C68,72 61,76 54,76 C47,76 40,72 37,61 Z" />
+        android:pathData="M32,61 L37,54 L41,62 Z M76,61 L71,54 L67,62 Z" />
 </vector>
