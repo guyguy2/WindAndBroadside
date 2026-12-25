@@ -48,8 +48,40 @@ class NavalEngine(
     private var accumulator: Float = 0f
     private var rng = SplitMix64(seed)
     private val pendingEvents = mutableListOf<NavalEvent>()
+    private val effectiveSettingsScratch = ShoppeSettings()
 
     val settings: ShoppeSettings get() = saveData.settings
+
+    fun isEffectiveReducedMotion(systemReducedMotion: Boolean): Boolean =
+        systemReducedMotion || saveData.settings.reducedMotion
+
+    fun effectiveSettings(map: StrategicMapState? = strategicMap): ShoppeSettings {
+        val s = saveData.settings
+        val cfg = if (map?.campaign?.isCustom == true) map.campaign.customConfig else null
+        if (cfg == null) return s
+        effectiveSettingsScratch.musicEnabled = s.musicEnabled
+        effectiveSettingsScratch.sfxEnabled = s.sfxEnabled
+        effectiveSettingsScratch.ambienceEnabled = s.ambienceEnabled
+        effectiveSettingsScratch.hapticsEnabled = s.hapticsEnabled
+        effectiveSettingsScratch.ruleset = s.ruleset
+        effectiveSettingsScratch.realisticWind = s.realisticWind
+        effectiveSettingsScratch.supplyMode = cfg.supplyMode
+        effectiveSettingsScratch.fogOfWar = cfg.fogOfWar
+        effectiveSettingsScratch.cannonMode = s.cannonMode
+        effectiveSettingsScratch.coastalBatteriesEnabled = cfg.coastalBatteries
+        effectiveSettingsScratch.autoPauseOnEncounter = s.autoPauseOnEncounter
+        effectiveSettingsScratch.reducedMotion = s.reducedMotion
+        return effectiveSettingsScratch
+    }
+
+    fun drainEvents(out: MutableList<NavalEvent>) {
+        out.clear()
+        if (pendingEvents.isEmpty()) return
+        for (i in pendingEvents.indices) {
+            out.add(pendingEvents[i])
+        }
+        pendingEvents.clear()
+    }
 
     fun drainEvents(): List<NavalEvent> {
         if (pendingEvents.isEmpty()) return emptyList()
@@ -82,6 +114,7 @@ class NavalEngine(
         showOptionsShoppe = false
         showAboutModal = false
         showResetConfirm = false
+        accumulator = 0f
         tacticalBattle = null
         boardingState = null
         strategicMap = null
@@ -122,10 +155,25 @@ class NavalEngine(
         }
     }
 
+    fun advanceAfterOutcome() {
+        if (phase == GamePhase.VICTORY) {
+            if (strategicMap?.campaign?.isCustom == true) {
+                openCustomGenerator()
+            } else {
+                val maxUnlocked = saveData.unlockedCampaign.coerceIn(1, SeaCampaignCatalog.CAMPAIGNS.size)
+                val nextId = (selectedCampaignId + 1).coerceAtMost(maxUnlocked)
+                startCampaign(nextId)
+            }
+        } else {
+            restartCurrentCampaign()
+        }
+    }
+
     private fun startDefinition(def: CampaignDef) {
         showOptionsShoppe = false
         showAboutModal = false
         showResetConfirm = false
+        accumulator = 0f
         rng = SplitMix64(def.mapSeed)
         timeScale = 1.0f
         tacticalBattle = null
@@ -152,15 +200,23 @@ class NavalEngine(
             stepFixed(FIXED_STEP)
             accumulator -= FIXED_STEP
             substeps++
+            if (phase != GamePhase.STRATEGIC_CHART && phase != GamePhase.TACTICAL_SEA && phase != GamePhase.DECK_BOARDING) {
+                accumulator = 0f
+                break
+            }
+        }
+        if (substeps == MAX_SUBSTEPS && accumulator > FIXED_STEP) {
+            accumulator = 0f
         }
     }
 
     private fun stepFixed(dt: Float) {
         val map = strategicMap ?: return
+        val activeSettings = effectiveSettings(map)
         when (phase) {
             GamePhase.STRATEGIC_CHART -> {
                 AdmiralAiSystem.updateStrategicAi(map, dt, rng)
-                val encounter = StrategicSeaSystem.stepStrategicMap(map, dt, saveData.settings, rng, pendingEvents)
+                val encounter = StrategicSeaSystem.stepStrategicMap(map, dt, activeSettings, rng, pendingEvents)
                 if (encounter != null) {
                     enterTacticalBattle(encounter.playerSquadron, encounter.enemySquadron, map)
                     return
@@ -172,8 +228,8 @@ class NavalEngine(
                 if (battle.grappleApproachActive) {
                     stepGrappleApproach(battle, map, dt)
                 }
-                AdmiralAiSystem.updateTacticalAi(battle, map, saveData.settings, rng, pendingEvents)
-                val outcome = TacticalBroadsideSystem.stepBattle(battle, map, dt, saveData.settings, rng, pendingEvents)
+                AdmiralAiSystem.updateTacticalAi(battle, map, activeSettings, rng, pendingEvents)
+                val outcome = TacticalBroadsideSystem.stepBattle(battle, map, dt, activeSettings, rng, pendingEvents)
                 if (outcome != null) {
                     finishTacticalBattle(outcome)
                 } else if (battle.grappleApproachActive) {
@@ -201,6 +257,7 @@ class NavalEngine(
         enemySq: SquadronState,
         map: StrategicMapState,
     ) {
+        accumulator = 0f
         tacticalBattle = TacticalBroadsideSystem.createBattle(playerSq, enemySq, map, rng)
         pendingEvents += NavalEvent.PlaySfx("encounter_horn", 0.95f)
         pendingEvents += NavalEvent.BannerMessage("Battle Stations! ${map.campaign.admiral.displayName} engaged")
@@ -218,6 +275,7 @@ class NavalEngine(
         val attacker = selectedTacticalPlayerShip() ?: return false
         val defender = TacticalBroadsideSystem.findGrappleCandidate(battle, attacker) ?: return false
 
+        accumulator = 0f
         battle.grappleApproachActive = false
         boardingState = DeckBoardingSystem.createBoarding(attacker.record, defender.record)
         pendingEvents += NavalEvent.PlaySfx("grapple_hook_clank", 0.95f)
@@ -235,16 +293,23 @@ class NavalEngine(
             battle.grappleApproachActive = false
             return
         }
-        val enemy = battle.ships
-            .filter { it.isAlive && it.record.faction == Faction.ENEMY }
-            .minByOrNull {
-                val dx = it.x - ship.x
-                val dy = it.y - ship.y
-                dx * dx + dy * dy
-            } ?: run {
-                battle.grappleApproachActive = false
-                return
+        var enemy: TacticalShipState? = null
+        var bestDistSq = Float.MAX_VALUE
+        for (i in battle.ships.indices) {
+            val s = battle.ships[i]
+            if (!s.isAlive || s.record.faction != Faction.ENEMY) continue
+            val ddx = s.x - ship.x
+            val ddy = s.y - ship.y
+            val d2 = ddx * ddx + ddy * ddy
+            if (d2 < bestDistSq) {
+                bestDistSq = d2
+                enemy = s
             }
+        }
+        if (enemy == null) {
+            battle.grappleApproachActive = false
+            return
+        }
 
         val dx = enemy.x - ship.x
         val dy = enemy.y - ship.y
@@ -299,8 +364,16 @@ class NavalEngine(
         } else if (boarding.repelled && attacker != null) {
             attacker.crew = 0
             map.shipsLost += 1
+            if (defender != null) {
+                val wasAlive = defender.isAlive
+                defender.crew = boarding.totalEnemyCrew.coerceAtLeast(0)
+                if (wasAlive && !defender.isAlive) {
+                    map.enemyShipsSunkOrCaptured += 1
+                }
+            }
         }
 
+        accumulator = 0f
         boardingState = null
         val playerAlive = battle.ships.count { it.isAlive && it.record.faction == Faction.PLAYER }
         val enemyAlive = battle.ships.count { it.isAlive && it.record.faction == Faction.ENEMY }
@@ -328,6 +401,7 @@ class NavalEngine(
             eSq.x = (eSq.x + 38f).coerceIn(StrategicSeaSystem.CHART_LEFT + 14f, StrategicSeaSystem.CHART_RIGHT - 14f)
         }
 
+        accumulator = 0f
         tacticalBattle = null
         setPhase(GamePhase.STRATEGIC_CHART)
         if (outcome == TacticalBroadsideSystem.TacticalOutcome.PLAYER_VICTORY) {
@@ -339,24 +413,44 @@ class NavalEngine(
     }
 
     private fun checkStrategicCampaignResult(map: StrategicMapState) {
-        val playerSquadrons = map.squadrons.filter { it.faction == Faction.PLAYER && it.isAlive }
-        val enemySquadrons = map.squadrons.filter { it.faction == Faction.ENEMY && it.isAlive }
-        val whiteCrown = map.ports.firstOrNull { it.id == 1 }
-        val blackCrown = map.ports.firstOrNull { it.id == 4 }
+        var playerCount = 0
+        var enemyCount = 0
+        var playerHasFlagship = false
+        var enemyFlagshipsAlive = false
+        var dreadnoughtAlive = false
+        for (i in map.squadrons.indices) {
+            val sq = map.squadrons[i]
+            if (!sq.isAlive) continue
+            if (sq.faction == Faction.PLAYER) {
+                playerCount++
+                if (sq.hasFlagship) playerHasFlagship = true
+            } else {
+                enemyCount++
+                if (sq.hasFlagship) enemyFlagshipsAlive = true
+                for (j in sq.ships.indices) {
+                    val sh = sq.ships[j]
+                    if (sh.isAlive && sh.isDreadnought) dreadnoughtAlive = true
+                }
+            }
+        }
+        var whiteCrown: PortState? = null
+        var blackCrown: PortState? = null
+        for (i in map.ports.indices) {
+            val p = map.ports[i]
+            if (p.id == 1) whiteCrown = p else if (p.id == 4) blackCrown = p
+        }
 
-        val playerLostAll = playerSquadrons.isEmpty() || (whiteCrown != null && whiteCrown.owner == Faction.ENEMY && playerSquadrons.none { it.hasFlagship })
-        val dreadnoughtAlive = enemySquadrons.any { sq -> sq.ships.any { it.isAlive && it.isDreadnought } }
-        val enemyFlagshipsAlive = enemySquadrons.any { it.hasFlagship }
+        val playerLostAll = playerCount == 0 || (whiteCrown != null && whiteCrown.owner == Faction.ENEMY && !playerHasFlagship)
 
         val playerWon = when (map.campaign.victoryCondition) {
-            VictoryCondition.CATCH_DREADNOUGHT -> !dreadnoughtAlive || enemySquadrons.isEmpty()
-            VictoryCondition.SINK_OR_CAPTURE_FLAGSHIP -> !enemyFlagshipsAlive || enemySquadrons.isEmpty()
+            VictoryCondition.CATCH_DREADNOUGHT -> !dreadnoughtAlive || enemyCount == 0
+            VictoryCondition.SINK_OR_CAPTURE_FLAGSHIP -> !enemyFlagshipsAlive || enemyCount == 0
             VictoryCondition.INTERCEPT_CONVOYS_OR_CROWN ->
                 (blackCrown != null && blackCrown.owner == Faction.PLAYER) ||
-                    enemySquadrons.isEmpty() ||
+                    enemyCount == 0 ||
                     map.merchantsIntercepted >= 3
             VictoryCondition.CAPTURE_CROWN_OR_DESTROY_FLEET ->
-                (blackCrown != null && blackCrown.owner == Faction.PLAYER) || enemySquadrons.isEmpty()
+                (blackCrown != null && blackCrown.owner == Faction.PLAYER) || enemyCount == 0
         }
 
         if (playerWon) {
@@ -400,13 +494,12 @@ class NavalEngine(
 
     fun selectedTacticalPlayerShip(): TacticalShipState? {
         val battle = tacticalBattle ?: return null
-        val players = battle.ships.filter { it.isAlive && it.record.faction == Faction.PLAYER }
-        if (players.isEmpty()) return null
-        return players.getOrNull(battle.selectedPlayerShipIndex) ?: players.first()
+        return TacticalBroadsideSystem.resolveLeadPlayerShip(battle)
     }
 
     fun pauseActivePlay() {
         if (phase == GamePhase.STRATEGIC_CHART || phase == GamePhase.TACTICAL_SEA || phase == GamePhase.DECK_BOARDING) {
+            accumulator = 0f
             prePausePhase = phase
             setPhase(GamePhase.PAUSED)
             pendingEvents += NavalEvent.PlaySfx("pause_toggle", 0.8f)
@@ -425,6 +518,7 @@ class NavalEngine(
 
     fun onSystemPause() {
         if (phase == GamePhase.STRATEGIC_CHART || phase == GamePhase.TACTICAL_SEA || phase == GamePhase.DECK_BOARDING) {
+            accumulator = 0f
             prePausePhase = phase
             setPhase(GamePhase.PAUSED)
         }

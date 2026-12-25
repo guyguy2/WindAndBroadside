@@ -14,11 +14,32 @@ import android.view.WindowInsetsController
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.badlogic.gdx.backends.android.AndroidApplication
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration
+import com.happypuppy.windandbroadside.sim.SafeAreaInsetsSource
+import com.happypuppy.windandbroadside.sim.SafeAreaPixelInsets
 import com.happypuppy.windandbroadside.ui.AppBuildInfo
 
 class AndroidLauncher : AndroidApplication() {
     @Volatile
     private var firstFrameRendered: Boolean = false
+
+    @Volatile
+    private var cachedSystemReducedMotion: Boolean = false
+
+    @Volatile
+    private var safeInsetLeftPx: Int = 0
+
+    @Volatile
+    private var safeInsetRightPx: Int = 0
+
+    @Volatile
+    private var safeInsetTopPx: Int = 0
+
+    @Volatile
+    private var safeInsetBottomPx: Int = 0
+
+    private val safeAreaInsetsSource = SafeAreaInsetsSource { out: SafeAreaPixelInsets ->
+        out.set(safeInsetLeftPx, safeInsetRightPx, safeInsetTopPx, safeInsetBottomPx)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -27,6 +48,7 @@ class AndroidLauncher : AndroidApplication() {
             !firstFrameRendered && (SystemClock.uptimeMillis() - splashStartMs) < SPLASH_MAX_HOLD_MS
         }
         super.onCreate(savedInstanceState)
+        refreshSystemReducedMotion()
         configureEdgeToEdgeSystemBars()
         val config = AndroidApplicationConfiguration().apply {
             useAccelerometer = false
@@ -36,17 +58,52 @@ class AndroidLauncher : AndroidApplication() {
         initialize(
             WindBroadsideGdxGame(
                 buildInfo = readBuildInfo(),
+                safeAreaInsetsSource = safeAreaInsetsSource,
                 onRateApp = { openPlayStore() },
                 onOpenPrivacy = { openPrivacyPolicy() },
                 onFirstFrameRendered = { firstFrameRendered = true },
             ),
             config,
         )
+        installWindowInsetsListener()
+    }
+
+    private fun installWindowInsetsListener() {
+        val decor = window?.decorView ?: return
+        decor.setOnApplyWindowInsetsListener { view, insets ->
+            updateSafeInsets(insets)
+            view.onApplyWindowInsets(insets)
+        }
+        decor.rootWindowInsets?.let { updateSafeInsets(it) }
+        decor.requestApplyInsets()
+    }
+
+    private fun updateSafeInsets(insets: WindowInsets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val cutout = insets.getInsets(WindowInsets.Type.displayCutout())
+            val gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
+            safeInsetLeftPx = maxOf(cutout.left, 0)
+            safeInsetRightPx = maxOf(cutout.right, 0)
+            safeInsetTopPx = maxOf(cutout.top, 0)
+            safeInsetBottomPx = maxOf(cutout.bottom, gestures.bottom)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val cutout = insets.displayCutout
+            safeInsetLeftPx = cutout?.safeInsetLeft ?: 0
+            safeInsetRightPx = cutout?.safeInsetRight ?: 0
+            safeInsetTopPx = cutout?.safeInsetTop ?: 0
+            safeInsetBottomPx = cutout?.safeInsetBottom ?: 0
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSystemReducedMotion()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
+            refreshSystemReducedMotion()
             configureEdgeToEdgeSystemBars()
         }
     }
@@ -94,7 +151,8 @@ class AndroidLauncher : AndroidApplication() {
 
     private fun openPrivacyPolicy() {
         runOnUiThread {
-            openBrowserUrl("https://guyguy2.github.io/wind-and-broadside/privacy.html")
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            openBrowserUrl("https://guyguy2.github.io/WindAndBroadside/privacy.html")
         }
     }
 
@@ -126,9 +184,13 @@ class AndroidLauncher : AndroidApplication() {
         return AppBuildInfo(
             versionName = vName,
             versionCode = vCode,
-            systemReducedMotion = readSystemReducedMotion(),
-            systemReducedMotionProvider = ::readSystemReducedMotion,
+            systemReducedMotion = cachedSystemReducedMotion,
+            systemReducedMotionProvider = { cachedSystemReducedMotion },
         )
+    }
+
+    private fun refreshSystemReducedMotion() {
+        cachedSystemReducedMotion = readSystemReducedMotion()
     }
 
     private fun readSystemReducedMotion(): Boolean {

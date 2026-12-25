@@ -11,7 +11,7 @@ object StrategicSeaSystem {
     const val CHART_LEFT = 24f
     const val CHART_BOTTOM = 82f
     const val CHART_RIGHT = 936f
-    const val CHART_TOP = 482f
+    const val CHART_TOP = 468f
     const val TILE_W = (CHART_RIGHT - CHART_LEFT) / GRID_COLS
     const val TILE_H = (CHART_TOP - CHART_BOTTOM) / GRID_ROWS
 
@@ -375,7 +375,11 @@ object StrategicSeaSystem {
         settings: ShoppeSettings,
         events: MutableList<NavalEvent>,
     ) {
-        val batteriesActive = settings.ruleset == Ruleset.ADMIRAL_16BIT && settings.coastalBatteriesEnabled
+        val batteriesActive = if (map.campaign.isCustom) {
+            settings.coastalBatteriesEnabled
+        } else {
+            settings.ruleset == Ruleset.ADMIRAL_16BIT && settings.coastalBatteriesEnabled
+        }
         for (port in map.ports) {
             if (port.fireCooldown > 0f) port.fireCooldown = (port.fireCooldown - dt).coerceAtLeast(0f)
 

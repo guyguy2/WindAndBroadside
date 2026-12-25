@@ -118,4 +118,38 @@ class BroadsideAndSubsystemDamageTest {
         assertTrue(SailTrim.FURL.sailHitboxFactor < SailTrim.BATTLE.sailHitboxFactor)
         assertTrue(SailTrim.BATTLE.sailHitboxFactor < SailTrim.FULL.sailHitboxFactor)
     }
+
+    @Test
+    fun `selecting second friendly ship preserves direct helm and assigns distinct wingman slots`() {
+        val settings = ShoppeSettings(realisticWind = false)
+        val map = SeaCampaignCatalog.buildStrategicMap(SeaCampaignCatalog.byId(3), settings)
+        val pSq = map.squadrons.first { it.faction == Faction.PLAYER } // 3 ships
+        val eSq = map.squadrons.first { it.faction == Faction.ENEMY }
+        pSq.order = SquadronOrder.LINE_AHEAD
+        val battle = TacticalBroadsideSystem.createBattle(pSq, eSq, map, SplitMix64(42L))
+        battle.aiWingmanHelmEnabled = true
+        battle.selectedPlayerShipIndex = 1
+
+        val playerShips = battle.ships.filter { it.record.faction == Faction.PLAYER }
+        assertEquals(3, playerShips.size)
+        val selectedShip = playerShips[1]
+        selectedShip.headingDeg = 90f
+        selectedShip.targetHeadingDeg = 90f
+        selectedShip.sailTrim = SailTrim.FURL
+
+        // Position both wingmen at identical coordinates so distinct slot indices produce distinct target headings
+        playerShips[0].x = selectedShip.x + 80f
+        playerShips[0].y = selectedShip.y
+        playerShips[2].x = selectedShip.x + 80f
+        playerShips[2].y = selectedShip.y
+
+        TacticalBroadsideSystem.stepBattle(battle, map, 1f / 60f, settings, SplitMix64(43L), mutableListOf())
+
+        assertEquals(90f, selectedShip.targetHeadingDeg, 0.01f)
+        assertEquals(SailTrim.FURL, selectedShip.sailTrim)
+        assertTrue(
+            "Wingmen must target distinct formation slots (${playerShips[0].targetHeadingDeg} vs ${playerShips[2].targetHeadingDeg})",
+            kotlin.math.abs(playerShips[0].targetHeadingDeg - playerShips[2].targetHeadingDeg) > 5f,
+        )
+    }
 }

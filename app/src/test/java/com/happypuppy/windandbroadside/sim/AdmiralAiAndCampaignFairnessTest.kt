@@ -144,4 +144,76 @@ class AdmiralAiAndCampaignFairnessTest {
         val theta = WindAndSailingPhysics.angleOffWindDeg(nelsonShip.targetHeadingDeg, map.wind.fromDeg)
         assertNotEquals(WindArcZone.IN_IRONS, WindAndSailingPhysics.classifyWindArc(theta))
     }
+
+    @Test
+    fun `custom sea toggles override global shoppe settings for supply, fog, and batteries`() {
+        // Global settings opposite of Custom Sea toggles
+        val save = NavalSaveData(
+            unlockedCampaign = 1,
+            settings = ShoppeSettings(
+                ruleset = Ruleset.CLASSIC_1987,
+                supplyMode = SupplyMode.REALISTIC,
+                fogOfWar = true,
+                coastalBatteriesEnabled = false,
+            ),
+        )
+        val engine = NavalEngine(initialSave = save, seed = 555L)
+        engine.customConfig = CustomSeaConfig(
+            seed = 555L,
+            supplyMode = SupplyMode.UNLIMITED,
+            fogOfWar = false,
+            coastalBatteries = true,
+        )
+        engine.startCustomSea()
+        val map = engine.strategicMap!!
+
+        // Fog of War OFF in Custom Sea must reveal the entire map despite global fogOfWar = true
+        assertTrue("Custom Sea fogOfWar=false should reveal all tiles", map.fogVisible.all { row -> row.all { it } })
+
+        // Supply UNLIMITED in Custom Sea must refill ammo even at 0 port stock despite global supplyMode = REALISTIC
+        val supplyPort = map.ports.first { it.owner == Faction.PLAYER && it.kind == PortKind.SUPPLY_PORT }
+        supplyPort.stock = 0
+        val playerSq = map.squadrons.first { it.faction == Faction.PLAYER }
+        playerSq.x = supplyPort.x
+        playerSq.y = supplyPort.y
+        playerSq.ships.first().ammo = 0
+
+        // Coastal Batteries ON in Custom Sea must fire despite global coastalBatteriesEnabled = false & CLASSIC_1987
+        val battery = map.ports.first { it.kind == PortKind.COASTAL_BATTERY }
+        val scoutSq = map.squadrons.last { it.faction == Faction.PLAYER }
+        scoutSq.x = battery.x - 40f
+        scoutSq.y = battery.y
+        val scoutHullBefore = scoutSq.leadShip!!.hull
+
+        engine.step(0.05f)
+
+        assertEquals(
+            "Custom Sea UNLIMITED supply should refill ammo at 0 port stock",
+            playerSq.ships.first().shipClass.maxAmmo,
+            playerSq.ships.first().ammo,
+        )
+        assertTrue(
+            "Custom Sea coastalBatteries=true should fire even when global toggle is false",
+            scoutSq.leadShip!!.hull < scoutHullBefore,
+        )
+    }
+
+    @Test
+    fun `winning custom sea does not unlock or launch locked campaign 2`() {
+        val engine = NavalEngine(initialSave = NavalSaveData(unlockedCampaign = 1), seed = 556L)
+        engine.startCustomSea()
+        val map = engine.strategicMap!!
+        for (sq in map.squadrons.filter { it.faction == Faction.ENEMY }) {
+            for (s in sq.ships) {
+                s.hull = 0f
+            }
+        }
+        engine.step(0.05f)
+        assertEquals(GamePhase.VICTORY, engine.phase)
+        assertEquals(1, engine.saveData.unlockedCampaign)
+
+        engine.advanceAfterOutcome()
+        assertEquals(GamePhase.CUSTOM_GENERATOR, engine.phase)
+        assertEquals(1, engine.saveData.unlockedCampaign)
+    }
 }

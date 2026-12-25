@@ -10,7 +10,7 @@ object TacticalBroadsideSystem {
     const val ARENA_LEFT = 16f
     const val ARENA_RIGHT = 944f
     const val ARENA_BOTTOM = 80f
-    const val ARENA_TOP = 484f
+    const val ARENA_TOP = 468f
 
     const val BROADSIDE_CONE_HALF_DEG = 32f
     const val RAKING_BOW_STERN_DEG = 35f
@@ -135,14 +135,36 @@ object TacticalBroadsideSystem {
         return relSpeed < GRAPPLE_MAX_REL_SPEED
     }
 
-    fun findGrappleCandidate(battle: TacticalBattleState, attacker: TacticalShipState): TacticalShipState? {
-        return battle.ships
-            .filter { it.isAlive && it.record.faction != attacker.record.faction && canGrapple(attacker, it) }
-            .minByOrNull {
-                val dx = it.x - attacker.x
-                val dy = it.y - attacker.y
-                dx * dx + dy * dy
+    fun resolveLeadPlayerShip(battle: TacticalBattleState): TacticalShipState? {
+        var firstAlive: TacticalShipState? = null
+        var aliveOrdinal = 0
+        for (i in battle.ships.indices) {
+            val s = battle.ships[i]
+            if (s.isAlive && s.record.faction == Faction.PLAYER) {
+                if (firstAlive == null) firstAlive = s
+                if (aliveOrdinal == battle.selectedPlayerShipIndex) return s
+                aliveOrdinal++
             }
+        }
+        return firstAlive
+    }
+
+    fun findGrappleCandidate(battle: TacticalBattleState, attacker: TacticalShipState): TacticalShipState? {
+        var best: TacticalShipState? = null
+        var bestDistSq = Float.MAX_VALUE
+        for (i in battle.ships.indices) {
+            val s = battle.ships[i]
+            if (!s.isAlive || s.record.faction == attacker.record.faction) continue
+            if (!canGrapple(attacker, s)) continue
+            val dx = s.x - attacker.x
+            val dy = s.y - attacker.y
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestDistSq) {
+                bestDistSq = d2
+                best = s
+            }
+        }
+        return best
     }
 
     fun fireBroadside(
@@ -176,14 +198,21 @@ object TacticalBroadsideSystem {
         val broadsideDeg = WindAndSailingPhysics.normalizeDegrees(
             shooter.headingDeg + if (isPort) 90f else -90f,
         )
-        val enemies = battle.ships.filter { it.isAlive && it.record.faction != shooter.record.faction }
-        val inConeTarget = enemies
-            .filter { isInBroadsideCone(shooter, it.x, it.y, isPort, shooter.activeShot.optimalRange * 1.15f) }
-            .minByOrNull {
-                val dx = it.x - shooter.x
-                val dy = it.y - shooter.y
-                dx * dx + dy * dy
+        val maxConeRange = shooter.activeShot.optimalRange * 1.15f
+        var inConeTarget: TacticalShipState? = null
+        var bestDistSq = Float.MAX_VALUE
+        for (i in battle.ships.indices) {
+            val s = battle.ships[i]
+            if (!s.isAlive || s.record.faction == shooter.record.faction) continue
+            if (!isInBroadsideCone(shooter, s.x, s.y, isPort, maxConeRange)) continue
+            val dx = s.x - shooter.x
+            val dy = s.y - shooter.y
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestDistSq) {
+                bestDistSq = d2
+                inConeTarget = s
             }
+        }
 
         val aimDeg = if (inConeTarget != null) {
             // Lead target slightly when manual lead is active
@@ -302,13 +331,13 @@ object TacticalBroadsideSystem {
 
         val playerSq = map.squadrons.firstOrNull { it.id == battle.playerSquadronId }
         val playerOrder = playerSq?.order ?: SquadronOrder.LINE_AHEAD
-        val leadPlayer = battle.ships.firstOrNull { it.isAlive && it.record.faction == Faction.PLAYER }
+        val leadPlayer = resolveLeadPlayerShip(battle)
 
         // Step ships
         for (ship in battle.ships) {
             if (!ship.isAlive) continue
             if (ship.record.faction == Faction.PLAYER) {
-                if (ship != leadPlayer && battle.aiWingmanHelmEnabled && leadPlayer != null) {
+                if (ship !== leadPlayer && battle.aiWingmanHelmEnabled && leadPlayer != null) {
                     guideWingman(ship, leadPlayer, playerOrder, battle.ships)
                 }
                 if (settings.cannonMode == CannonMode.AUTO_FIRE) {
@@ -419,8 +448,13 @@ object TacticalBroadsideSystem {
             }
         }
 
-        val playerAlive = battle.ships.count { it.isAlive && it.record.faction == Faction.PLAYER }
-        val enemyAlive = battle.ships.count { it.isAlive && it.record.faction == Faction.ENEMY }
+        var playerAlive = 0
+        var enemyAlive = 0
+        for (i in battle.ships.indices) {
+            val s = battle.ships[i]
+            if (!s.isAlive) continue
+            if (s.record.faction == Faction.PLAYER) playerAlive++ else enemyAlive++
+        }
         return when {
             enemyAlive == 0 && playerAlive > 0 -> TacticalOutcome.PLAYER_VICTORY
             playerAlive == 0 -> TacticalOutcome.PLAYER_DEFEAT
@@ -436,11 +470,24 @@ object TacticalBroadsideSystem {
         rng: SplitMix64,
         events: MutableList<NavalEvent>,
     ) {
-        val enemies = battle.ships.filter { it.isAlive && it.record.faction != ship.record.faction }
-        if (ship.portReload <= 0f && enemies.any { isInBroadsideCone(ship, it.x, it.y, true, ship.activeShot.optimalRange) }) {
-            fireBroadside(battle, ship, isPort = true, isManualLead = isManualLead, settings = settings, rng = rng, events = events)
-        } else if (ship.starboardReload <= 0f && enemies.any { isInBroadsideCone(ship, it.x, it.y, false, ship.activeShot.optimalRange) }) {
-            fireBroadside(battle, ship, isPort = false, isManualLead = isManualLead, settings = settings, rng = rng, events = events)
+        val range = ship.activeShot.optimalRange
+        if (ship.portReload <= 0f) {
+            for (i in battle.ships.indices) {
+                val s = battle.ships[i]
+                if (s.isAlive && s.record.faction != ship.record.faction && isInBroadsideCone(ship, s.x, s.y, true, range)) {
+                    fireBroadside(battle, ship, isPort = true, isManualLead = isManualLead, settings = settings, rng = rng, events = events)
+                    return
+                }
+            }
+        }
+        if (ship.starboardReload <= 0f) {
+            for (i in battle.ships.indices) {
+                val s = battle.ships[i]
+                if (s.isAlive && s.record.faction != ship.record.faction && isInBroadsideCone(ship, s.x, s.y, false, range)) {
+                    fireBroadside(battle, ship, isPort = false, isManualLead = isManualLead, settings = settings, rng = rng, events = events)
+                    return
+                }
+            }
         }
     }
 
@@ -450,34 +497,50 @@ object TacticalBroadsideSystem {
         order: SquadronOrder,
         allShips: List<TacticalShipState>,
     ) {
-        val slotIndex = allShips.filter { it.record.faction == Faction.PLAYER }.indexOf(ship).coerceAtLeast(1)
+        var slotIndex = 1
+        for (i in allShips.indices) {
+            val s = allShips[i]
+            if (s === ship) break
+            if (s.isAlive && s.record.faction == Faction.PLAYER && s !== lead) {
+                slotIndex++
+            }
+        }
         val leadRad = lead.headingDeg * WindAndSailingPhysics.DEG_TO_RAD
-        val (targetX, targetY) = when (order) {
-            SquadronOrder.LINE_AHEAD -> Pair(
-                lead.x - cos(leadRad) * (64f * slotIndex),
-                lead.y - sin(leadRad) * (64f * slotIndex),
-            )
+        var targetX = lead.x
+        var targetY = lead.y
+        when (order) {
+            SquadronOrder.LINE_AHEAD -> {
+                targetX = lead.x - cos(leadRad) * (64f * slotIndex)
+                targetY = lead.y - sin(leadRad) * (64f * slotIndex)
+            }
             SquadronOrder.LINE_ABREAST -> {
                 val sideRad = (lead.headingDeg + 90f) * WindAndSailingPhysics.DEG_TO_RAD
                 val sign = if (slotIndex % 2 == 1) 1f else -1f
-                Pair(
-                    lead.x + cos(sideRad) * 68f * sign,
-                    lead.y + sin(sideRad) * 68f * sign,
-                )
+                targetX = lead.x + cos(sideRad) * 68f * sign
+                targetY = lead.y + sin(sideRad) * 68f * sign
             }
-            SquadronOrder.ESCORT -> Pair(
-                lead.x - cos(leadRad) * 48f,
-                lead.y + (if (slotIndex % 2 == 1) 48f else -48f),
-            )
+            SquadronOrder.ESCORT -> {
+                targetX = lead.x - cos(leadRad) * 48f
+                targetY = lead.y + (if (slotIndex % 2 == 1) 48f else -48f)
+            }
             SquadronOrder.INTERCEPT -> {
-                val nearestEnemy = allShips
-                    .filter { it.isAlive && it.record.faction == Faction.ENEMY }
-                    .minByOrNull {
-                        val dx = it.x - ship.x
-                        val dy = it.y - ship.y
-                        dx * dx + dy * dy
+                var nearestEnemy: TacticalShipState? = null
+                var bestDistSq = Float.MAX_VALUE
+                for (i in allShips.indices) {
+                    val s = allShips[i]
+                    if (!s.isAlive || s.record.faction != Faction.ENEMY) continue
+                    val dx = s.x - ship.x
+                    val dy = s.y - ship.y
+                    val d2 = dx * dx + dy * dy
+                    if (d2 < bestDistSq) {
+                        bestDistSq = d2
+                        nearestEnemy = s
                     }
-                if (nearestEnemy != null) Pair(nearestEnemy.x, nearestEnemy.y) else Pair(lead.x, lead.y)
+                }
+                if (nearestEnemy != null) {
+                    targetX = nearestEnemy.x
+                    targetY = nearestEnemy.y
+                }
             }
         }
         val dx = targetX - ship.x

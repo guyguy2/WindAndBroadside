@@ -60,7 +60,32 @@ class SaveCodecAndContrastTest {
         for (accent in accents) {
             val ratio = NavalSaveCodec.contrastRatioHex(accent, "#11182C")
             assertTrue("Accent $accent contrast $ratio < 3.0", ratio >= 3.0)
+            val darkOnAccent = NavalSaveCodec.contrastRatioHex("#0B1020", accent)
+            assertTrue("Dark text #0B1020 on accent $accent contrast $darkOnAccent < 4.5", darkOnAccent >= 4.5)
         }
+        val darkOnSecondary = NavalSaveCodec.contrastRatioHex("#0B1020", "#94A3B8")
+        assertTrue("Dark text #0B1020 on secondary #94A3B8 contrast $darkOnSecondary < 4.5", darkOnSecondary >= 4.5)
+    }
+
+    @Test
+    fun `active combat buttons use dark canvas text on light accent fills for wcag contrast`() {
+        val hudFile = listOf(
+            java.io.File("src/main/java/com/happypuppy/windandbroadside/ui/NavalHudAndModals.kt"),
+            java.io.File("app/src/main/java/com/happypuppy/windandbroadside/ui/NavalHudAndModals.kt"),
+        ).first { it.exists() }.readText()
+
+        assertFalse(
+            "PORT label must not hardcode TEXT_PRIMARY on active ACCENT_DANGER fill",
+            hudFile.contains("\"PORT\", btnFirePort.centerX, btnFirePort.centerY + 7f, 0.54f, GameUiPalette.TEXT_PRIMARY"),
+        )
+        assertFalse(
+            "CHARGE label must not hardcode TEXT_PRIMARY on active ACCENT_DANGER fill",
+            hudFile.contains("\"CHARGE\", btnStanceCharge.centerX, btnStanceCharge.centerY, 0.62f, GameUiPalette.TEXT_PRIMARY"),
+        )
+        assertFalse(
+            "RETREAT label must not hardcode TEXT_PRIMARY on active TEXT_SECONDARY fill",
+            hudFile.contains("\"RETREAT\", btnStanceRetreat.centerX, btnStanceRetreat.centerY, 0.62f, GameUiPalette.TEXT_PRIMARY"),
+        )
     }
 
     @Test
@@ -108,6 +133,34 @@ class SaveCodecAndContrastTest {
     }
 
     @Test
+    fun `engine 4x accumulator caps debt spiral and clears across restart`() {
+        val engine = NavalEngine(seed = 101L)
+        engine.startCampaign(1)
+        engine.timeScale = 4.0f
+        repeat(20) {
+            engine.step(0.05f)
+        }
+        // Dropping back to 1x should advance by at most 1 substep (not fast-forward banked debt)
+        engine.timeScale = 1.0f
+        val elapsedBefore = engine.strategicMap!!.elapsedSeconds
+        engine.step(NavalEngine.FIXED_STEP)
+        val delta = engine.strategicMap!!.elapsedSeconds - elapsedBefore
+        assertTrue("Expected <= 1 substep after slowing from 4x, got delta=$delta", delta <= NavalEngine.FIXED_STEP * 1.5f)
+
+        // Bank debt again and restart campaign; first 1x step must advance by at most 1 substep
+        engine.timeScale = 4.0f
+        repeat(20) {
+            engine.step(0.05f)
+        }
+        engine.restartCurrentCampaign()
+        engine.step(NavalEngine.FIXED_STEP)
+        assertTrue(
+            "Restarted campaign carried over accumulator debt: elapsed=${engine.strategicMap!!.elapsedSeconds}",
+            engine.strategicMap!!.elapsedSeconds <= NavalEngine.FIXED_STEP * 1.5f,
+        )
+    }
+
+    @Test
     fun `startup splash controller fades, supports skip, and honors reduced motion`() {
         val splash = StartupSplashController()
         assertTrue(splash.isActive)
@@ -120,6 +173,50 @@ class SaveCodecAndContrastTest {
         reduced.step(0.05f, reducedMotion = true)
         assertEquals(1f, reduced.contentAlpha, 0.001f)
         assertEquals(1f, reduced.contentScale, 0.001f)
+
+        // Verify splash transitions through isRevealingUnderlying while still active
+        val revealSplash = StartupSplashController()
+        var sawReveal = false
+        repeat(60) {
+            revealSplash.step(0.03f, reducedMotion = false)
+            if (revealSplash.isActive && revealSplash.isRevealingUnderlying) {
+                sawReveal = true
+                assertTrue(revealSplash.backdropAlpha in 0f..1f)
+            }
+        }
+        assertTrue("Splash controller must expose isRevealingUnderlying while active", sawReveal)
+
+        val hudFile = listOf(
+            java.io.File("src/main/java/com/happypuppy/windandbroadside/ui/NavalHudAndModals.kt"),
+            java.io.File("app/src/main/java/com/happypuppy/windandbroadside/ui/NavalHudAndModals.kt"),
+        ).first { it.exists() }.readText()
+        assertTrue(
+            "NavalHudAndModals must render underlying title screen when splash.isRevealingUnderlying is true",
+            hudFile.contains("splash.isRevealingUnderlying"),
+        )
+    }
+
+    @Test
+    fun `system reduced motion overrides shoppe preference and renderers avoid reading raw setting`() {
+        val engine = NavalEngine()
+        engine.settings.reducedMotion = false
+        assertTrue(engine.isEffectiveReducedMotion(systemReducedMotion = true))
+        assertFalse(engine.isEffectiveReducedMotion(systemReducedMotion = false))
+        engine.settings.reducedMotion = true
+        assertTrue(engine.isEffectiveReducedMotion(systemReducedMotion = false))
+
+        fun readSrc(rel: String): String = listOf(
+            java.io.File(rel),
+            java.io.File("app/$rel"),
+        ).first { it.exists() }.readText()
+
+        val chartSrc = readSrc("src/main/java/com/happypuppy/windandbroadside/render/StrategicChartRenderer.kt")
+        val tacSrc = readSrc("src/main/java/com/happypuppy/windandbroadside/render/TacticalAndBoardingRenderer.kt")
+        val audioSrc = readSrc("src/main/java/com/happypuppy/windandbroadside/audio/NavalAudioController.kt")
+
+        assertFalse("StrategicChartRenderer must use effectiveReducedMotion, not engine.settings.reducedMotion", chartSrc.contains("engine.settings.reducedMotion"))
+        assertFalse("TacticalAndBoardingRenderer must use effectiveReducedMotion, not engine.settings.reducedMotion", tacSrc.contains("engine.settings.reducedMotion"))
+        assertFalse("NavalAudioController must use effectiveReducedMotion, not settings.reducedMotion", audioSrc.contains("!settings.reducedMotion"))
     }
 
     @Test

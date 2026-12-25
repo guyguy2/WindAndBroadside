@@ -342,7 +342,12 @@ object SeaCampaignCatalog {
             selectedSquadronId = playerMain.id,
             nextId = nextId + 20,
         )
-        StrategicSeaSystem.updateFogOfWar(map, settings.fogOfWar)
+        val effectiveFog = if (campaign.isCustom && campaign.customConfig != null) {
+            campaign.customConfig.fogOfWar
+        } else {
+            settings.fogOfWar
+        }
+        StrategicSeaSystem.updateFogOfWar(map, effectiveFog)
         return map
     }
 

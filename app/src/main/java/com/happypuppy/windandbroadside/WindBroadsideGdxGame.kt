@@ -17,6 +17,9 @@ import com.happypuppy.windandbroadside.render.TacticalAndBoardingRenderer
 import com.happypuppy.windandbroadside.sim.GamePhase
 import com.happypuppy.windandbroadside.sim.NavalEngine
 import com.happypuppy.windandbroadside.sim.NavalEvent
+import com.happypuppy.windandbroadside.sim.SafeAreaInsets
+import com.happypuppy.windandbroadside.sim.SafeAreaInsetsSource
+import com.happypuppy.windandbroadside.sim.SafeAreaPixelInsets
 import com.happypuppy.windandbroadside.ui.AppBuildInfo
 import com.happypuppy.windandbroadside.ui.GameUiPalette
 import com.happypuppy.windandbroadside.ui.NavalHudAndModals
@@ -26,6 +29,7 @@ import kotlin.math.sin
 
 class WindBroadsideGdxGame(
     private val buildInfo: AppBuildInfo,
+    private val safeAreaInsetsSource: SafeAreaInsetsSource = SafeAreaInsetsSource { it.set(0, 0, 0, 0) },
     private val onRateApp: () -> Unit,
     private val onOpenPrivacy: () -> Unit,
     private val onFirstFrameRendered: () -> Unit,
@@ -49,6 +53,9 @@ class WindBroadsideGdxGame(
     private var animTime: Float = 0f
     private var lastSavedPhase: GamePhase = GamePhase.INTRO
     private var firstFrameNotified: Boolean = false
+    private val eventsBuffer = mutableListOf<NavalEvent>()
+    private val pixelInsets = SafeAreaPixelInsets()
+    private val worldSafeInsets = SafeAreaInsets()
 
     override fun create() {
         camera = OrthographicCamera()
@@ -75,6 +82,7 @@ class WindBroadsideGdxGame(
             tacRenderer = tacRenderer,
             audio = audio,
             splash = splash,
+            systemReducedMotionProvider = buildInfo.systemReducedMotionProvider,
             onSaveRequested = { repository.save(engine.saveData) },
             onOpenPrivacy = onOpenPrivacy,
             onRateApp = onRateApp,
@@ -92,9 +100,10 @@ class WindBroadsideGdxGame(
         val dt = rawDt.coerceIn(0f, 0.05f)
         animTime += dt
 
-        val sysReduced = buildInfo.systemReducedMotionProvider() || engine.settings.reducedMotion
+        val systemReduced = buildInfo.systemReducedMotionProvider()
+        val effectiveReduced = engine.isEffectiveReducedMotion(systemReduced)
         if (splash.isActive) {
-            splash.step(dt, sysReduced)
+            splash.step(dt, effectiveReduced)
             if (!splash.isActive && engine.phase == GamePhase.INTRO) {
                 engine.finishIntro()
             }
@@ -106,13 +115,14 @@ class WindBroadsideGdxGame(
         hud.update(dt)
         audio.decayTrauma(dt)
 
-        val events = engine.drainEvents()
-        for (ev in events) {
+        engine.drainEvents(eventsBuffer)
+        for (i in eventsBuffer.indices) {
+            val ev = eventsBuffer[i]
             if (ev is NavalEvent.BannerMessage) {
                 hud.showBanner(ev.text, ev.isWarning)
             }
         }
-        audio.handleEvents(events, engine.settings, engine.phase)
+        audio.handleEvents(eventsBuffer, engine.settings, engine.phase, effectiveReduced)
 
         if (engine.phase != lastSavedPhase) {
             if (engine.phase == GamePhase.VICTORY || engine.phase == GamePhase.DEFEAT || engine.phase == GamePhase.PAUSED) {
@@ -122,7 +132,7 @@ class WindBroadsideGdxGame(
         }
 
         // Trauma camera shake (zero-GC)
-        val shake = audio.currentTrauma(sysReduced)
+        val shake = audio.currentTrauma(effectiveReduced)
         val shakeAmp = shake * shake * 7f
         val shakeX = if (shakeAmp > 0.05f) cos(animTime * 47f) * shakeAmp else 0f
         val shakeY = if (shakeAmp > 0.05f) sin(animTime * 59f) * shakeAmp else 0f
@@ -145,44 +155,57 @@ class WindBroadsideGdxGame(
         val worldW = viewport.worldWidth
         val worldH = viewport.worldHeight
 
+        safeAreaInsetsSource.readPixelInsets(pixelInsets)
+        worldSafeInsets.setFromPixels(
+            px = pixelInsets,
+            screenW = viewport.screenWidth,
+            screenH = viewport.screenHeight,
+            worldW = worldW,
+            worldH = worldH,
+        )
+        hud.updateLayout(leftX, bottomY, worldW, worldH, worldSafeInsets)
+
+        val playBottomY = hud.hudLayout.playfieldBottomY
+        val playTopY = hud.hudLayout.playfieldTopY
+
         when (engine.phase) {
             GamePhase.STRATEGIC_CHART -> {
                 engine.strategicMap?.let {
-                    chartRenderer.render(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                    chartRenderer.render(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced)
                 }
             }
             GamePhase.TACTICAL_SEA -> {
                 engine.tacticalBattle?.let {
-                    tacRenderer.renderTactical(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                    tacRenderer.renderTactical(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced)
                 }
             }
             GamePhase.DECK_BOARDING -> {
                 engine.boardingState?.let {
-                    tacRenderer.renderBoarding(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                    tacRenderer.renderBoarding(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced, playBottomY, playTopY)
                 }
             }
             GamePhase.PAUSED -> {
                 when (engine.prePausePhase) {
                     GamePhase.TACTICAL_SEA -> engine.tacticalBattle?.let {
-                        tacRenderer.renderTactical(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                        tacRenderer.renderTactical(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced)
                     }
                     GamePhase.DECK_BOARDING -> engine.boardingState?.let {
-                        tacRenderer.renderBoarding(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                        tacRenderer.renderBoarding(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced, playBottomY, playTopY)
                     }
                     else -> engine.strategicMap?.let {
-                        chartRenderer.render(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                        chartRenderer.render(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced)
                     }
                 }
             }
             GamePhase.VICTORY, GamePhase.DEFEAT -> {
                 engine.strategicMap?.let {
-                    chartRenderer.render(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime)
+                    chartRenderer.render(batch, shapes, engine, it, leftX, bottomY, worldW, worldH, animTime, effectiveReduced)
                 }
             }
             else -> Unit
         }
 
-        hud.render(batch, shapes, engine, splash, leftX, bottomY, worldW, worldH)
+        hud.render(batch, shapes, engine, splash, leftX, bottomY, worldW, worldH, systemReduced)
 
         if (!firstFrameNotified) {
             firstFrameNotified = true

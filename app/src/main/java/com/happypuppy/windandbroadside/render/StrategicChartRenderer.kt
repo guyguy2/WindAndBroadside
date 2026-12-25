@@ -24,6 +24,7 @@ class StrategicChartRenderer(
 ) {
     private val layout = GlyphLayout()
     private val scratchColor = Color()
+    private val scratchText = StringBuilder(16)
     private val shoalTint = Color(0.20f, 0.78f, 0.80f, 0.28f)
     private val reefTint = Color(0.95f, 0.44f, 0.36f, 0.34f)
     private val roughTint = Color(0.45f, 0.68f, 0.88f, 0.22f)
@@ -60,7 +61,10 @@ class StrategicChartRenderer(
         worldW: Float,
         worldH: Float,
         animTime: Float,
+        effectiveReducedMotion: Boolean = false,
     ) {
+        val activeSettings = engine.effectiveSettings(map)
+
         // 1. Cover-aspect backdrop
         batch.begin()
         renderCoverBackdrop(batch, sprites.backdrop(map.campaign.backdropKey), leftX, bottomY, worldW, worldH)
@@ -70,32 +74,33 @@ class StrategicChartRenderer(
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
         renderTerrainOverlays(shapes, map)
-        if (!engine.settings.reducedMotion) {
+        if (!effectiveReducedMotion) {
             renderWindRibbons(shapes, map, animTime)
         }
         renderSelectedRoute(shapes, engine, map)
         shapes.end()
 
         // 3. Islands, ports, crowns, merchants, and squadrons
+        val selectedId = engine.selectedStrategicSquadron()?.id
         batch.begin()
         renderTerrainSprites(batch, map)
-        renderPorts(batch, map, engine.settings)
-        renderMerchants(batch, map, engine.settings)
-        renderSquadrons(batch, map, engine.selectedStrategicSquadron()?.id)
+        renderPorts(batch, map, activeSettings)
+        renderMerchants(batch, map, activeSettings)
+        renderSquadrons(batch, map, selectedId)
         batch.end()
 
         // 4. Fog of War shroud + squadron pips
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        renderSquadronPips(shapes, map, engine.selectedStrategicSquadron()?.id)
-        if (engine.settings.fogOfWar) {
+        renderSquadronPips(shapes, map, selectedId)
+        if (activeSettings.fogOfWar) {
             renderFogOverlay(shapes, map)
         }
         shapes.end()
 
         // 5. Crisp labels for ports and squadron counts
         batch.begin()
-        renderPortAndSquadronLabels(batch, map, engine.settings)
+        renderPortAndSquadronLabels(batch, map, activeSettings)
         batch.end()
     }
 
@@ -167,8 +172,12 @@ class StrategicChartRenderer(
     }
 
     private fun renderPorts(batch: SpriteBatch, map: StrategicMapState, settings: ShoppeSettings) {
-        val batteriesActive = settings.ruleset == com.happypuppy.windandbroadside.sim.Ruleset.ADMIRAL_16BIT &&
+        val batteriesActive = if (map.campaign.isCustom) {
             settings.coastalBatteriesEnabled
+        } else {
+            settings.ruleset == com.happypuppy.windandbroadside.sim.Ruleset.ADMIRAL_16BIT &&
+                settings.coastalBatteriesEnabled
+        }
         for (p in map.ports) {
             if (p.kind == PortKind.COASTAL_BATTERY && !batteriesActive) continue
             if (settings.fogOfWar && p.owner == Faction.ENEMY) {
@@ -234,9 +243,17 @@ class StrategicChartRenderer(
                 shapes.rectLine(sq.x - 20f, sq.y - 20f, sq.x - 20f, sq.y + 20f, 2f)
                 shapes.rectLine(sq.x + 20f, sq.y - 20f, sq.x + 20f, sq.y + 20f, 2f)
             }
-            // Hull bar under squadron
-            val totalHull = sq.ships.filter { it.isAlive }.sumOf { it.hull.toDouble() }.toFloat()
-            val maxHull = sq.ships.filter { it.isAlive }.sumOf { it.maxHullScaled.toDouble() }.toFloat().coerceAtLeast(1f)
+            // Hull bar under squadron (zero-GC)
+            var totalHull = 0f
+            var maxHull = 0f
+            for (sIdx in sq.ships.indices) {
+                val sh = sq.ships[sIdx]
+                if (sh.isAlive) {
+                    totalHull += sh.hull
+                    maxHull += sh.maxHullScaled
+                }
+            }
+            if (maxHull < 1f) maxHull = 1f
             val pct = (totalHull / maxHull).coerceIn(0f, 1f)
             shapes.color = GameUiPalette.BG_CANVAS
             shapes.rect(sq.x - 15f, sq.y - 24f, 30f, 4f)
@@ -270,13 +287,22 @@ class StrategicChartRenderer(
                 val r = StrategicSeaSystem.rowAt(sq.y)
                 if (!map.fogVisible[r][c]) continue
             }
-            val count = sq.ships.count { it.isAlive }
+            var count = 0
+            for (sIdx in sq.ships.indices) {
+                if (sq.ships[sIdx].isAlive) count++
+            }
+            val label = if (count in COUNT_LABELS.indices) {
+                COUNT_LABELS[count]
+            } else {
+                scratchText.setLength(0)
+                scratchText.append('x').append(count)
+            }
             val col = if (sq.faction == Faction.PLAYER) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.ACCENT_DANGER
             GameUiPrimitives.drawCenteredText(
                 batch,
                 sprites.font,
                 layout,
-                "x$count",
+                label,
                 sq.x + 17f,
                 sq.y + 15f,
                 scale = 0.62f,
@@ -291,11 +317,13 @@ class StrategicChartRenderer(
                     val r = StrategicSeaSystem.rowAt(p.y)
                     if (!map.fogExplored[r][c]) continue
                 }
+                scratchText.setLength(0)
+                scratchText.append(p.stock)
                 GameUiPrimitives.drawCenteredText(
                     batch,
                     sprites.font,
                     layout,
-                    "${p.stock}",
+                    scratchText,
                     p.x,
                     p.y - 21f,
                     scale = 0.55f,
@@ -303,5 +331,9 @@ class StrategicChartRenderer(
                 )
             }
         }
+    }
+
+    companion object {
+        private val COUNT_LABELS = arrayOf("x0", "x1", "x2", "x3", "x4")
     }
 }

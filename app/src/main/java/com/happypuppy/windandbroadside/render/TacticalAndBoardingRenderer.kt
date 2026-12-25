@@ -8,6 +8,7 @@ import com.happypuppy.windandbroadside.sim.BoardingState
 import com.happypuppy.windandbroadside.sim.DeckZone
 import com.happypuppy.windandbroadside.sim.Faction
 import com.happypuppy.windandbroadside.sim.NavalEngine
+import com.happypuppy.windandbroadside.sim.NavalUiLayout
 import com.happypuppy.windandbroadside.sim.SailTrim
 import com.happypuppy.windandbroadside.sim.SeaTileType
 import com.happypuppy.windandbroadside.sim.SimRect
@@ -26,6 +27,7 @@ class TacticalAndBoardingRenderer(
     private val sprites: NavalSprites,
 ) {
     private val layout = GlyphLayout()
+    private val scratchText = StringBuilder(96)
     private val windRibbonColor = Color(0.78f, 0.94f, 1.0f, 0.25f)
     private val shoalColor = Color(0.18f, 0.78f, 0.80f, 0.34f)
     private val reefColor = Color(0.95f, 0.44f, 0.36f, 0.42f)
@@ -39,13 +41,7 @@ class TacticalAndBoardingRenderer(
     private val flashColor = Color(1f, 0.82f, 0.30f, 0.28f)
 
     // 5 tappable cutaway deck zone bounds in virtual world coordinates (Y-up)
-    val boardingZoneRects: Map<DeckZone, SimRect> = mapOf(
-        DeckZone.RAILING to SimRect(44f, 186f, 130f, 136f),
-        DeckZone.MAIN_DECK to SimRect(184f, 182f, 326f, 140f),
-        DeckZone.QUARTERDECK to SimRect(520f, 208f, 200f, 134f),
-        DeckZone.POOP_DECK to SimRect(730f, 236f, 182f, 134f),
-        DeckZone.RIGGING to SimRect(240f, 342f, 440f, 102f),
-    )
+    val boardingZoneRects: Map<DeckZone, SimRect> = NavalUiLayout.boardingZoneRects
 
     fun renderTactical(
         batch: SpriteBatch,
@@ -57,6 +53,7 @@ class TacticalAndBoardingRenderer(
         worldW: Float,
         worldH: Float,
         animTime: Float,
+        effectiveReducedMotion: Boolean = false,
     ) {
         val map = engine.strategicMap ?: return
         val selectedShip = engine.selectedTacticalPlayerShip()
@@ -69,7 +66,7 @@ class TacticalAndBoardingRenderer(
         // 2. Wind ribbons, shoal/reef hazards, broadside firing cones, steering wind arc
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        if (!engine.settings.reducedMotion) {
+        if (!effectiveReducedMotion) {
             drawWindRibbons(shapes, map.wind.fromDeg, map.wind.strength, animTime)
         }
         for (obs in battle.obstacles) {
@@ -231,6 +228,9 @@ class TacticalAndBoardingRenderer(
         worldW: Float,
         worldH: Float,
         animTime: Float,
+        effectiveReducedMotion: Boolean = false,
+        playfieldBottomY: Float = NavalUiLayout.BOTTOM_BAR_H,
+        playfieldTopY: Float = NavalUiLayout.WORLD_H - NavalUiLayout.TOP_BAR_H,
     ) {
         // 1. Cutaway wooden galleon backdrop
         batch.begin()
@@ -240,7 +240,8 @@ class TacticalAndBoardingRenderer(
         // 2. 5 tappable zone panels + crew strength highlights
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
-        for (z in boarding.zones) {
+        for (i in boarding.zones.indices) {
+            val z = boarding.zones[i]
             val r = boardingZoneRects.getValue(z.zone)
             val isSel = z.zone == boarding.selectedZone
             shapes.color = if (isSel) zoneBoxSelected else zoneBoxFill
@@ -251,21 +252,23 @@ class TacticalAndBoardingRenderer(
             shapes.rect(r.x, r.y, 2f, r.h)
             shapes.rect(r.x + r.w - 2f, r.y, 2f, r.h)
         }
-        if (boarding.flashTimer > 0f && !engine.settings.reducedMotion) {
+        val flashH = (playfieldTopY - playfieldBottomY).coerceAtLeast(0f)
+        if (boarding.flashTimer > 0f && !effectiveReducedMotion && flashH > 0f) {
             shapes.color = flashColor
-            shapes.rect(leftX, bottomY + 76f, worldW, worldH - 128f)
+            shapes.rect(leftX, playfieldBottomY, worldW, flashH)
         }
         shapes.end()
 
         // 3. Sailors & Marines standing inside each cutaway deck zone
         batch.begin()
-        val actionBeat = ((animTime * 3.5f).toInt() % 2 == 1) && !engine.settings.reducedMotion
+        val actionBeat = ((animTime * 3.5f).toInt() % 2 == 1) && !effectiveReducedMotion
         val pSailorTex = sprites.sprite(if (actionBeat) "sailor_blue_slash" else "sailor_blue_cutlass")
         val pMarineTex = sprites.sprite(if (actionBeat) "marine_blue_fire" else "marine_blue_musket")
         val eSailorTex = sprites.sprite(if (actionBeat) "sailor_red_slash" else "sailor_red_cutlass")
         val eMarineTex = sprites.sprite(if (actionBeat) "marine_red_fire" else "marine_red_musket")
 
-        for (z in boarding.zones) {
+        for (i in boarding.zones.indices) {
+            val z = boarding.zones[i]
             val rect = boardingZoneRects.getValue(z.zone)
             val baseY = rect.y + 18f
             val pIcons = (z.playerSailors / 12).coerceAtLeast(if (z.playerSailors > 0) 1 else 0).coerceAtMost(3)
@@ -292,7 +295,7 @@ class TacticalAndBoardingRenderer(
                 ex -= 30f
             }
 
-            GameUiPrimitives.drawCenteredText(
+            GameUiPrimitives.drawFittedCenteredText(
                 batch,
                 sprites.font,
                 layout,
@@ -300,29 +303,41 @@ class TacticalAndBoardingRenderer(
                 rect.centerX,
                 rect.y + rect.h - 14f,
                 scale = 0.64f,
+                maxWidth = rect.w - 10f,
                 color = if (z.zone == boarding.selectedZone) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.TEXT_PRIMARY,
             )
-            GameUiPrimitives.drawCenteredText(
+            scratchText.setLength(0)
+            scratchText.append("Y:").append(z.playerTotal).append(" F:").append(z.enemyTotal)
+            GameUiPrimitives.drawFittedCenteredText(
                 batch,
                 sprites.font,
                 layout,
-                "YOU ${z.playerTotal}  |  FOE ${z.enemyTotal}",
+                scratchText,
                 rect.centerX,
                 rect.y + 10f,
                 scale = 0.56f,
+                maxWidth = rect.w - 10f,
                 color = GameUiPalette.TEXT_SECONDARY,
             )
         }
 
         // Boarding header & crew progress summary
-        GameUiPrimitives.drawCenteredText(
+        scratchText.setLength(0)
+        scratchText.append("BOARDING: ")
+            .append(boarding.defenderClass.displayName)
+            .append(" - ")
+            .append(boarding.lastClashText)
+        val headerY = (playfieldTopY - 16f).coerceAtLeast(446f)
+        val maxHeaderW = minOf(worldW - 24f, NavalUiLayout.WORLD_W - 24f)
+        GameUiPrimitives.drawFittedCenteredText(
             batch,
             sprites.font,
             layout,
-            "BOARDING ACTION: ${boarding.defenderClass.displayName.uppercase()} - ${boarding.lastClashText}",
+            scratchText,
             480f,
-            472f,
-            scale = 0.72f,
+            headerY,
+            scale = 0.70f,
+            maxWidth = maxHeaderW,
             color = GameUiPalette.ACCENT_WARN,
         )
         batch.end()

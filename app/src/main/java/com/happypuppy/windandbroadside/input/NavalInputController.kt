@@ -35,6 +35,7 @@ class NavalInputController(
     private val tacRenderer: TacticalAndBoardingRenderer,
     private val audio: NavalAudioController,
     private val splash: StartupSplashController,
+    private val systemReducedMotionProvider: () -> Boolean,
     private val onSaveRequested: () -> Unit,
     private val onOpenPrivacy: () -> Unit,
     private val onRateApp: () -> Unit,
@@ -192,12 +193,14 @@ class NavalInputController(
                 }
                 Input.Keys.Q -> {
                     val b = engine.tacticalBattle ?: return false
-                    TacticalBroadsideSystem.fireBroadside(b, ship, true, engine.settings.cannonMode == CannonMode.MANUAL_LEAD, engine.settings, rng, mutableListOf())
+                    val activeSettings = engine.effectiveSettings()
+                    TacticalBroadsideSystem.fireBroadside(b, ship, true, activeSettings.cannonMode == CannonMode.MANUAL_LEAD, activeSettings, rng, mutableListOf())
                     return true
                 }
                 Input.Keys.E -> {
                     val b = engine.tacticalBattle ?: return false
-                    TacticalBroadsideSystem.fireBroadside(b, ship, false, engine.settings.cannonMode == CannonMode.MANUAL_LEAD, engine.settings, rng, mutableListOf())
+                    val activeSettings = engine.effectiveSettings()
+                    TacticalBroadsideSystem.fireBroadside(b, ship, false, activeSettings.cannonMode == CannonMode.MANUAL_LEAD, activeSettings, rng, mutableListOf())
                     return true
                 }
                 Input.Keys.B -> {
@@ -351,12 +354,7 @@ class NavalInputController(
         when {
             hud.btnOutcomePrimary.contains(wx, wy) -> {
                 audio.playUiTap(engine.settings)
-                if (engine.phase == GamePhase.VICTORY) {
-                    val nextId = (engine.selectedCampaignId + 1).coerceAtMost(SeaCampaignCatalog.CAMPAIGNS.size)
-                    engine.startCampaign(nextId)
-                } else {
-                    engine.restartCurrentCampaign()
-                }
+                engine.advanceAfterOutcome()
             }
             hud.btnOutcomeSecondary.contains(wx, wy) -> {
                 audio.playUiTap(engine.settings)
@@ -377,7 +375,13 @@ class NavalInputController(
             hud.btnOptSfx.contains(wx, wy) -> s.sfxEnabled = !s.sfxEnabled
             hud.btnOptAmbience.contains(wx, wy) -> s.ambienceEnabled = !s.ambienceEnabled
             hud.btnOptHaptics.contains(wx, wy) -> s.hapticsEnabled = !s.hapticsEnabled
-            hud.btnOptReducedMotion.contains(wx, wy) -> s.reducedMotion = !s.reducedMotion
+            hud.btnOptReducedMotion.contains(wx, wy) -> {
+                if (systemReducedMotionProvider()) {
+                    changed = false
+                } else {
+                    s.reducedMotion = !s.reducedMotion
+                }
+            }
             hud.btnOptResetProgress.contains(wx, wy) -> {
                 engine.showResetConfirm = true
                 changed = false
@@ -394,7 +398,7 @@ class NavalInputController(
             hud.btnOptSupply.contains(wx, wy) -> s.supplyMode = if (s.supplyMode == SupplyMode.REALISTIC) SupplyMode.UNLIMITED else SupplyMode.REALISTIC
             hud.btnOptFog.contains(wx, wy) -> {
                 s.fogOfWar = !s.fogOfWar
-                engine.strategicMap?.let { StrategicSeaSystem.updateFogOfWar(it, s.fogOfWar) }
+                engine.strategicMap?.let { StrategicSeaSystem.updateFogOfWar(it, engine.effectiveSettings(it).fogOfWar) }
             }
             hud.btnOptCannons.contains(wx, wy) -> s.cannonMode = if (s.cannonMode == CannonMode.MANUAL_LEAD) CannonMode.AUTO_FIRE else CannonMode.MANUAL_LEAD
             hud.btnOptBatteries.contains(wx, wy) -> s.coastalBatteriesEnabled = !s.coastalBatteriesEnabled
@@ -443,33 +447,34 @@ class NavalInputController(
     }
 
     private fun handleTopBarTap(wx: Float, wy: Float): Boolean {
+        val hl = hud.hudLayout
         when {
-            hud.btnSpeedPause.contains(wx, wy) -> {
+            hl.topContains(hud.btnSpeedPause, wx, wy) -> {
                 engine.timeScale = 0f
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnSpeedHalf.contains(wx, wy) -> {
+            hl.topContains(hud.btnSpeedHalf, wx, wy) -> {
                 engine.timeScale = 0.5f
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnSpeedOne.contains(wx, wy) -> {
+            hl.topContains(hud.btnSpeedOne, wx, wy) -> {
                 engine.timeScale = 1.0f
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnSpeedTwo.contains(wx, wy) -> {
+            hl.topContains(hud.btnSpeedTwo, wx, wy) -> {
                 engine.timeScale = 2.0f
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnSpeedFour.contains(wx, wy) -> {
+            hl.topContains(hud.btnSpeedFour, wx, wy) -> {
                 engine.timeScale = 4.0f
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnPauseTop.contains(wx, wy) -> {
+            hl.topContains(hud.btnPauseTop, wx, wy) -> {
                 engine.pauseActivePlay()
                 return true
             }
@@ -480,14 +485,15 @@ class NavalInputController(
     private fun handleStrategicTap(wx: Float, wy: Float, pointer: Int): Boolean {
         if (handleTopBarTap(wx, wy)) return true
         val map = engine.strategicMap ?: return true
+        val hl = hud.hudLayout
 
         when {
-            hud.btnChartShoppe.contains(wx, wy) -> {
+            hl.chartBottomContains(hud.btnChartShoppe, wx, wy) -> {
                 audio.playUiTap(engine.settings)
                 engine.showOptionsShoppe = true
                 return true
             }
-            hud.btnChartNextSq.contains(wx, wy) -> {
+            hl.chartBottomContains(hud.btnChartNextSq, wx, wy) -> {
                 val playerSqs = map.squadrons.filter { it.faction == Faction.PLAYER && it.isAlive }
                 if (playerSqs.isNotEmpty()) {
                     val idx = playerSqs.indexOfFirst { it.id == map.selectedSquadronId }
@@ -497,7 +503,7 @@ class NavalInputController(
                 }
                 return true
             }
-            hud.btnChartDetach.contains(wx, wy) -> {
+            hl.chartBottomContains(hud.btnChartDetach, wx, wy) -> {
                 val sel = engine.selectedStrategicSquadron()
                 if (sel != null) {
                     val spawned = StrategicSeaSystem.detachShip(map, sel.id)
@@ -511,7 +517,7 @@ class NavalInputController(
                 }
                 return true
             }
-            hud.btnChartAttach.contains(wx, wy) -> {
+            hl.chartBottomContains(hud.btnChartAttach, wx, wy) -> {
                 val sel = engine.selectedStrategicSquadron()
                 if (sel != null) {
                     val partner = map.squadrons.firstOrNull {
@@ -557,24 +563,27 @@ class NavalInputController(
         val battle = engine.tacticalBattle ?: return true
         val ship = engine.selectedTacticalPlayerShip() ?: return true
         val map = engine.strategicMap
+        val hl = hud.hudLayout
+        val activeSettings = engine.effectiveSettings(map)
+        val effectiveReduced = engine.isEffectiveReducedMotion(systemReducedMotionProvider())
 
         when {
-            hud.btnSailFurl.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnSailFurl, wx, wy) -> {
                 ship.sailTrim = SailTrim.FURL
                 audio.playSfx("sail_unfurl_snap", 0.7f, engine.settings)
                 return true
             }
-            hud.btnSailBattle.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnSailBattle, wx, wy) -> {
                 ship.sailTrim = SailTrim.BATTLE
                 audio.playSfx("sail_unfurl_snap", 0.8f, engine.settings)
                 return true
             }
-            hud.btnSailFull.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnSailFull, wx, wy) -> {
                 ship.sailTrim = SailTrim.FULL
                 audio.playSfx("sail_unfurl_snap", 0.9f, engine.settings)
                 return true
             }
-            hud.btnOrderCycle.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnOrderCycle, wx, wy) -> {
                 val sq = map?.squadrons?.firstOrNull { it.id == battle.playerSquadronId }
                 if (sq != null) {
                     val all = SquadronOrder.entries
@@ -584,57 +593,57 @@ class NavalInputController(
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnAiHelm.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnAiHelm, wx, wy) -> {
                 battle.aiWingmanHelmEnabled = !battle.aiWingmanHelmEnabled
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnShotRound.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnShotRound, wx, wy) -> {
                 ship.activeShot = ShotType.ROUND_SHOT
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnShotChain.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnShotChain, wx, wy) -> {
                 ship.activeShot = ShotType.CHAIN_SHOT
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnShotGrape.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnShotGrape, wx, wy) -> {
                 ship.activeShot = ShotType.GRAPE_SHOT
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnFirePort.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnFirePort, wx, wy) -> {
                 val evs = mutableListOf<com.happypuppy.windandbroadside.sim.NavalEvent>()
                 val ok = TacticalBroadsideSystem.fireBroadside(
                     battle = battle,
                     shooter = ship,
                     isPort = true,
-                    isManualLead = engine.settings.cannonMode == CannonMode.MANUAL_LEAD,
-                    settings = engine.settings,
+                    isManualLead = activeSettings.cannonMode == CannonMode.MANUAL_LEAD,
+                    settings = activeSettings,
                     rng = rng,
                     events = evs,
                 )
-                audio.handleEvents(evs, engine.settings, engine.phase)
+                audio.handleEvents(evs, engine.settings, engine.phase, effectiveReduced)
                 if (!ok) audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnFireStbd.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnFireStbd, wx, wy) -> {
                 val evs = mutableListOf<com.happypuppy.windandbroadside.sim.NavalEvent>()
                 val ok = TacticalBroadsideSystem.fireBroadside(
                     battle = battle,
                     shooter = ship,
                     isPort = false,
-                    isManualLead = engine.settings.cannonMode == CannonMode.MANUAL_LEAD,
-                    settings = engine.settings,
+                    isManualLead = activeSettings.cannonMode == CannonMode.MANUAL_LEAD,
+                    settings = activeSettings,
                     rng = rng,
                     events = evs,
                 )
-                audio.handleEvents(evs, engine.settings, engine.phase)
+                audio.handleEvents(evs, engine.settings, engine.phase, effectiveReduced)
                 if (!ok) audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnGrappleBoard.contains(wx, wy) -> {
+            hl.tacticalBottomContains(hud.btnGrappleBoard, wx, wy) -> {
                 if (!engine.triggerGrappleBoarding()) {
                     battle.grappleApproachActive = !battle.grappleApproachActive
                     if (battle.grappleApproachActive) {
@@ -677,29 +686,30 @@ class NavalInputController(
     private fun handleBoardingTap(wx: Float, wy: Float): Boolean {
         if (handleTopBarTap(wx, wy)) return true
         val boarding = engine.boardingState ?: return true
+        val hl = hud.hudLayout
 
         when {
-            hud.btnStanceCharge.contains(wx, wy) -> {
+            hl.boardingLeftContains(hud.btnStanceCharge, wx, wy) -> {
                 boarding.playerStance = BoardingStance.CHARGE
                 audio.playSfx("bosun_whistle", 0.7f, engine.settings)
                 return true
             }
-            hud.btnStanceHold.contains(wx, wy) -> {
+            hl.boardingLeftContains(hud.btnStanceHold, wx, wy) -> {
                 boarding.playerStance = BoardingStance.HOLD
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnStanceVolley.contains(wx, wy) -> {
+            hl.boardingLeftContains(hud.btnStanceVolley, wx, wy) -> {
                 boarding.playerStance = BoardingStance.VOLLEY
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnStanceRetreat.contains(wx, wy) -> {
+            hl.boardingLeftContains(hud.btnStanceRetreat, wx, wy) -> {
                 boarding.playerStance = BoardingStance.RETREAT
                 audio.playUiTap(engine.settings)
                 return true
             }
-            hud.btnQuickResolve.contains(wx, wy) -> {
+            hl.boardingRightContains(hud.btnQuickResolve, wx, wy) -> {
                 if (!engine.quickResolveBoarding()) {
                     hud.showBanner("Need 2:1 crew superiority for Quick Resolve", true)
                     audio.playUiTap(engine.settings)

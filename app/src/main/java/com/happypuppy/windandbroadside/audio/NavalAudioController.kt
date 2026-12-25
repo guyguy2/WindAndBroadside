@@ -90,9 +90,14 @@ class NavalAudioController {
         sound.play(intensity.coerceIn(0.15f, 1.0f))
     }
 
-    fun handleEvents(events: List<NavalEvent>, settings: ShoppeSettings, phase: GamePhase) {
-        for (ev in events) {
-            when (ev) {
+    fun handleEvents(
+        events: List<NavalEvent>,
+        settings: ShoppeSettings,
+        phase: GamePhase,
+        effectiveReducedMotion: Boolean = settings.reducedMotion,
+    ) {
+        for (i in events.indices) {
+            when (val ev = events[i]) {
                 is NavalEvent.PlaySfx -> playSfx(ev.name, ev.intensity, settings)
                 is NavalEvent.HapticPulse -> {
                     if (settings.hapticsEnabled) {
@@ -100,7 +105,7 @@ class NavalAudioController {
                     }
                 }
                 is NavalEvent.CameraShake -> {
-                    if (!settings.reducedMotion) {
+                    if (!effectiveReducedMotion) {
                         trauma = (trauma + ev.trauma).coerceAtMost(1.0f)
                     }
                 }

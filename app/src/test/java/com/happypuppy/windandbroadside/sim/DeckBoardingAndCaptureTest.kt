@@ -161,4 +161,72 @@ class DeckBoardingAndCaptureTest {
         }
         assertEquals(GamePhase.DECK_BOARDING, engine.phase)
     }
+
+    @Test
+    fun `repelled boarding persists enemy crew casualties and marks mutual wipeout defender dead`() {
+        // Case 1: Repelled boarding with surviving enemy casualties
+        val engine = NavalEngine(seed = 300L)
+        engine.settings.autoPauseOnEncounter = false
+        engine.startCampaign(1)
+        val map = engine.strategicMap!!
+        val pSq = map.squadrons.first { it.faction == Faction.PLAYER }
+        val eSq = map.squadrons.first { it.faction == Faction.ENEMY }
+        engine.enterTacticalBattle(pSq, eSq, map)
+        val battle = engine.tacticalBattle!!
+        val attacker = battle.ships.first { it.record.faction == Faction.PLAYER }
+        val defender = battle.ships.first { it.record.faction == Faction.ENEMY }
+        defender.x = attacker.x + 15f
+        defender.y = attacker.y
+        defender.vx = attacker.vx
+        defender.vy = attacker.vy
+        assertTrue(engine.triggerGrappleBoarding())
+
+        val boarding = engine.boardingState!!
+        for (z in boarding.zones) {
+            z.playerSailors = 0
+            z.playerMarines = 0
+            z.enemySailors = 0
+            z.enemyMarines = 0
+        }
+        boarding.zones[DeckZone.MAIN_DECK.index].enemySailors = 12
+        boarding.finished = true
+        boarding.repelled = true
+
+        engine.finishBoardingAction()
+        assertEquals(0, attacker.record.crew)
+        assertEquals(12, defender.record.crew)
+
+        // Case 2: Mutual wipeout (0 surviving enemy crew) sinks/eliminates defender and increments enemy counter
+        val engine2 = NavalEngine(seed = 301L)
+        engine2.settings.autoPauseOnEncounter = false
+        engine2.startCampaign(1)
+        val map2 = engine2.strategicMap!!
+        val pSq2 = map2.squadrons.first { it.faction == Faction.PLAYER }
+        val eSq2 = map2.squadrons.first { it.faction == Faction.ENEMY }
+        engine2.enterTacticalBattle(pSq2, eSq2, map2)
+        val battle2 = engine2.tacticalBattle!!
+        val attacker2 = battle2.ships.first { it.record.faction == Faction.PLAYER }
+        val defender2 = battle2.ships.first { it.record.faction == Faction.ENEMY }
+        defender2.x = attacker2.x + 15f
+        defender2.y = attacker2.y
+        defender2.vx = attacker2.vx
+        defender2.vy = attacker2.vy
+        assertTrue(engine2.triggerGrappleBoarding())
+
+        val boarding2 = engine2.boardingState!!
+        for (z in boarding2.zones) {
+            z.playerSailors = 0
+            z.playerMarines = 0
+            z.enemySailors = 0
+            z.enemyMarines = 0
+        }
+        boarding2.finished = true
+        boarding2.repelled = true
+        val enemySunkBefore = map2.enemyShipsSunkOrCaptured
+
+        engine2.finishBoardingAction()
+        assertEquals(0, defender2.record.crew)
+        assertFalse(defender2.record.isAlive)
+        assertEquals(enemySunkBefore + 1, map2.enemyShipsSunkOrCaptured)
+    }
 }
