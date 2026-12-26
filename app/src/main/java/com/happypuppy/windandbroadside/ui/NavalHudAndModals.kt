@@ -22,6 +22,7 @@ import com.happypuppy.windandbroadside.sim.SquadronOrder
 import com.happypuppy.windandbroadside.sim.SupplyMode
 import com.happypuppy.windandbroadside.sim.TacticalBroadsideSystem
 import com.happypuppy.windandbroadside.sim.WindAndSailingPhysics
+import kotlin.math.sin
 
 /**
  * Option A Dark-First HUD, Contextual Helm/Gunnery Rail, and Modal Overlays.
@@ -40,14 +41,17 @@ class NavalHudAndModals(
     private val splashHintColor = Color(0.58f, 0.64f, 0.72f, 1f)
     private val splashTrackColor = Color(0.17f, 0.23f, 0.36f, 1f)
 
-    // Pre-allocated zero-GC string buffers for dynamic per-frame text
+    // Pre-allocated zero-GC string buffers and cached ammo count strings for per-frame text
     private val sbPrimary = StringBuilder(96)
     private val sbSecondary = StringBuilder(96)
+    private val cachedCounts = Array(1000) { it.toString() }
+    private val grapplePulseColor = Color(0.97f, 0.98f, 0.99f, 0.65f)
     private val aboutVersionText = "v${buildInfo.versionName} (${buildInfo.versionCode}) - Happy Puppy Apps - MIT (c) 2026 guyguy2"
 
     private var bannerText: String = ""
     private var bannerTimer: Float = 0f
     private var bannerWarn: Boolean = false
+    private var hudPulseTimer: Float = 0f
 
     var campaignPage: Int = 0 // 0 = Campaigns 1..5, 1 = Campaigns 6..10
     val hudLayout = HudSafeLayout()
@@ -257,6 +261,32 @@ class NavalHudAndModals(
         )
     }
 
+    private fun ammoCountText(ammo: Int): CharSequence {
+        if (ammo in cachedCounts.indices) return cachedCounts[ammo]
+        sbPrimary.setLength(0)
+        sbPrimary.append(ammo)
+        return sbPrimary
+    }
+
+    private fun resolveActiveOrder(engine: NavalEngine): SquadronOrder {
+        val map = engine.strategicMap ?: return SquadronOrder.LINE_AHEAD
+        val battle = engine.tacticalBattle ?: return SquadronOrder.LINE_AHEAD
+        for (i in map.squadrons.indices) {
+            val sq = map.squadrons[i]
+            if (sq.id == battle.playerSquadronId) return sq.order
+        }
+        return SquadronOrder.LINE_AHEAD
+    }
+
+    private fun drawTacticalReloadBar(shapes: ShapeRenderer, base: SimRect, progress: Float) {
+        val w = (hudLayout.tacticalBtnW(base) - 8f).coerceAtLeast(8f)
+        val fillW = w * progress.coerceIn(0f, 1f)
+        if (fillW < 1f) return
+        val x = hudLayout.tacticalBtnX(base) + 4f
+        val y = hudLayout.tacticalBtnY(base) + 3f
+        GameUiPrimitives.drawRoundedRectFilled(shapes, x, y, fillW, 4f, 2f, GameUiPalette.ACCENT_WARN)
+    }
+
     private fun toggleBg(on: Boolean): Color =
         if (on) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.BG_CANVAS
 
@@ -276,6 +306,7 @@ class NavalHudAndModals(
         if (bannerTimer > 0f) {
             bannerTimer = (bannerTimer - dt).coerceAtLeast(0f)
         }
+        hudPulseTimer = (hudPulseTimer + dt) % 6.2831855f
     }
 
     fun render(
@@ -295,7 +326,14 @@ class NavalHudAndModals(
             engine.phase == GamePhase.DECK_BOARDING ||
             engine.phase == GamePhase.PAUSED
         if (inWorld) {
-            renderTopAndBottomHud(batch, shapes, engine, leftX, worldW)
+            renderTopAndBottomHud(
+                batch,
+                shapes,
+                engine,
+                leftX,
+                worldW,
+                effectiveReducedMotion = systemReducedMotion || engine.settings.reducedMotion,
+            )
         }
 
         // 2. Transient Banner Toast (anchored cleanly below top HUD bar across all aspect ratios)
@@ -360,11 +398,48 @@ class NavalHudAndModals(
         engine: NavalEngine,
         leftX: Float,
         worldW: Float,
+        effectiveReducedMotion: Boolean,
     ) {
         val map = engine.strategicMap
         val topBarY = hudLayout.topBarY
         val bottomBarY = hudLayout.bottomBarY
         val bottomBarTopY = hudLayout.bottomBarTopY
+
+        val shoppeX = hudLayout.chartBtnX(btnChartShoppe)
+        val shoppeY = hudLayout.chartBtnY(btnChartShoppe)
+        val chartShoppeStartX = measureButtonWithIconStartX(shoppeX + btnChartShoppe.w * 0.5f, btnChartShoppe.w, "SHOPPE", 0.52f)
+
+        val boarding = engine.boardingState
+        val quickResolveReady = boarding?.canQuickResolve == true
+        val quickResolveLabel = if (quickResolveReady) "QUICK RESOLVE" else "TAP DECK ZONES"
+        val chargeX = hudLayout.boardingLeftBtnX(btnStanceCharge)
+        val holdX = hudLayout.boardingLeftBtnX(btnStanceHold)
+        val volleyX = hudLayout.boardingLeftBtnX(btnStanceVolley)
+        val retreatX = hudLayout.boardingLeftBtnX(btnStanceRetreat)
+        val quickX = hudLayout.boardingRightBtnX(btnQuickResolve)
+        val boardingY = hudLayout.boardingBtnY(btnStanceCharge)
+        var chargeScale = 0.54f
+        var holdScale = 0.54f
+        var volleyScale = 0.54f
+        var retreatScale = 0.54f
+        var quickScale = 0.54f
+        var chargeStartX = chargeX
+        var holdStartX = holdX
+        var volleyStartX = volleyX
+        var retreatStartX = retreatX
+        var quickStartX = quickX
+        if (engine.phase == GamePhase.DECK_BOARDING) {
+            chargeScale = fittedScaleForIconButton(btnStanceCharge.w, "CHARGE", 0.54f)
+            holdScale = fittedScaleForIconButton(btnStanceHold.w, "HOLD", 0.54f)
+            volleyScale = fittedScaleForIconButton(btnStanceVolley.w, "VOLLEY", 0.54f)
+            retreatScale = fittedScaleForIconButton(btnStanceRetreat.w, "RETREAT", 0.54f)
+            quickScale = fittedScaleForIconButton(btnQuickResolve.w, quickResolveLabel, 0.54f)
+            chargeStartX = measureButtonWithIconStartX(chargeX + btnStanceCharge.w * 0.5f, btnStanceCharge.w, "CHARGE", chargeScale)
+            holdStartX = measureButtonWithIconStartX(holdX + btnStanceHold.w * 0.5f, btnStanceHold.w, "HOLD", holdScale)
+            volleyStartX = measureButtonWithIconStartX(volleyX + btnStanceVolley.w * 0.5f, btnStanceVolley.w, "VOLLEY", volleyScale)
+            retreatStartX = measureButtonWithIconStartX(retreatX + btnStanceRetreat.w * 0.5f, btnStanceRetreat.w, "RETREAT", retreatScale)
+            quickStartX = measureButtonWithIconStartX(quickX + btnQuickResolve.w * 0.5f, btnQuickResolve.w, quickResolveLabel, quickScale)
+        }
 
         GameUiPrimitives.enableAlphaBlend()
         shapes.begin(ShapeRenderer.ShapeType.Filled)
@@ -410,18 +485,22 @@ class NavalHudAndModals(
         shapes.color = GameUiPalette.BORDER_SUBTLE
         shapes.rect(leftX, bottomBarTopY, worldW, 2f)
 
-        val shoppeX = hudLayout.chartBtnX(btnChartShoppe)
-        val shoppeY = hudLayout.chartBtnY(btnChartShoppe)
-        val chartShoppeStartX = measureButtonWithIconStartX(shoppeX + btnChartShoppe.w * 0.5f, btnChartShoppe.w, "SHOPPE", 0.52f)
-
         when (engine.phase) {
             GamePhase.STRATEGIC_CHART, GamePhase.PAUSED -> {
                 if (engine.tacticalBattle == null && engine.boardingState == null) {
-                    GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.chartBtnX(btnChartDetach), hudLayout.chartBtnY(btnChartDetach), btnChartDetach.w, btnChartDetach.h, 10f, GameUiPalette.SURFACE_ELEVATED)
-                    GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.chartBtnX(btnChartAttach), hudLayout.chartBtnY(btnChartAttach), btnChartAttach.w, btnChartAttach.h, 10f, GameUiPalette.SURFACE_ELEVATED)
-                    GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.chartBtnX(btnChartNextSq), hudLayout.chartBtnY(btnChartNextSq), btnChartNextSq.w, btnChartNextSq.h, 10f, GameUiPalette.SURFACE_ELEVATED)
+                    val detachX = hudLayout.chartBtnX(btnChartDetach)
+                    val attachX = hudLayout.chartBtnX(btnChartAttach)
+                    val nextSqX = hudLayout.chartBtnX(btnChartNextSq)
+                    val chartY = hudLayout.chartBtnY(btnChartDetach)
+                    GameUiPrimitives.drawRoundedRectFilled(shapes, detachX, chartY, btnChartDetach.w, btnChartDetach.h, 10f, GameUiPalette.SURFACE_ELEVATED)
+                    GameUiPrimitives.drawRoundedRectFilled(shapes, attachX, chartY, btnChartAttach.w, btnChartAttach.h, 10f, GameUiPalette.SURFACE_ELEVATED)
+                    GameUiPrimitives.drawRoundedRectFilled(shapes, nextSqX, chartY, btnChartNextSq.w, btnChartNextSq.h, 10f, GameUiPalette.SURFACE_ELEVATED)
                     GameUiPrimitives.drawRoundedRectFilled(shapes, shoppeX, shoppeY, btnChartShoppe.w, btnChartShoppe.h, 10f, GameUiPalette.ACCENT_PRIMARY)
                     if (engine.phase == GamePhase.STRATEGIC_CHART) {
+                        val iconCy = chartY + 41f
+                        NavalUiIcons.drawDetachIcon(shapes, detachX + btnChartDetach.w * 0.5f, iconCy, GameUiPalette.TEXT_PRIMARY, scale = 0.96f)
+                        NavalUiIcons.drawAttachIcon(shapes, attachX + btnChartAttach.w * 0.5f, iconCy, GameUiPalette.TEXT_PRIMARY, scale = 0.96f)
+                        NavalUiIcons.drawNextSquadronIcon(shapes, nextSqX + btnChartNextSq.w * 0.5f, iconCy, GameUiPalette.TEXT_PRIMARY, scale = 0.96f)
                         NavalUiIcons.drawSettingsGearIcon(
                             shapes,
                             chartShoppeStartX + NavalUiLayout.BUTTON_ICON_W * 0.5f,
@@ -438,45 +517,219 @@ class NavalHudAndModals(
                 val trim = ship?.sailTrim ?: SailTrim.BATTLE
                 val shot = ship?.activeShot ?: ShotType.ROUND_SHOT
                 val battle = engine.tacticalBattle
+                val order = resolveActiveOrder(engine)
                 val canGrapple = ship != null && battle != null &&
                     TacticalBroadsideSystem.findGrappleCandidate(battle, ship) != null
+                val railScale = hudLayout.tacticalRailScale.coerceIn(0.78f, 1.0f)
+                val centerY = hudLayout.tacticalBtnY(btnSailFurl) + btnSailFurl.h * 0.5f
+                val upperIconY = hudLayout.tacticalBtnY(btnSailFurl) + 41f
 
-                drawTacticalButton(shapes, btnSailFurl, if (trim == SailTrim.FURL) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
-                drawTacticalButton(shapes, btnSailBattle, if (trim == SailTrim.BATTLE) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
-                drawTacticalButton(shapes, btnSailFull, if (trim == SailTrim.FULL) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
+                // 3 Tier-1 icon-only Sail Trim buttons
+                val furlActive = trim == SailTrim.FURL
+                val battleActive = trim == SailTrim.BATTLE
+                val fullActive = trim == SailTrim.FULL
+                drawTacticalButton(shapes, btnSailFurl, if (furlActive) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
+                NavalUiIcons.drawSailIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnSailFurl) + hudLayout.tacticalBtnW(btnSailFurl) * 0.5f,
+                    centerY,
+                    level = 0,
+                    color = if (furlActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 1.24f * railScale,
+                )
+                drawTacticalButton(shapes, btnSailBattle, if (battleActive) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
+                NavalUiIcons.drawSailIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnSailBattle) + hudLayout.tacticalBtnW(btnSailBattle) * 0.5f,
+                    centerY,
+                    level = 1,
+                    color = if (battleActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 1.24f * railScale,
+                )
+                drawTacticalButton(shapes, btnSailFull, if (fullActive) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
+                NavalUiIcons.drawSailIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnSailFull) + hudLayout.tacticalBtnW(btnSailFull) * 0.5f,
+                    centerY,
+                    level = 2,
+                    color = if (fullActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 1.24f * railScale,
+                )
+
+                // Squadron Formation Order (Tier 2: dynamic formation diagram + concise label)
                 drawTacticalButton(shapes, btnOrderCycle, GameUiPalette.SURFACE_ELEVATED)
+                NavalUiIcons.drawFormationIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnOrderCycle) + hudLayout.tacticalBtnW(btnOrderCycle) * 0.5f,
+                    upperIconY,
+                    orderIndex = order.ordinal,
+                    color = GameUiPalette.TEXT_PRIMARY,
+                    scale = 0.96f * railScale,
+                )
+
+                // AI Wingman Helm toggle (Tier 2: ship's wheel + active state label)
                 val aiHelm = battle?.aiWingmanHelmEnabled ?: true
-                drawTacticalButton(shapes, btnAiHelm, if (aiHelm) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.SURFACE_ELEVATED)
+                val aiHelmBg = if (aiHelm) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.SURFACE_ELEVATED
+                drawTacticalButton(shapes, btnAiHelm, aiHelmBg)
+                NavalUiIcons.drawHelmIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnAiHelm) + hudLayout.tacticalBtnW(btnAiHelm) * 0.5f,
+                    upperIconY,
+                    color = if (aiHelm) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    bgCutout = aiHelmBg,
+                    scale = 0.94f * railScale,
+                )
 
-                drawTacticalButton(shapes, btnShotRound, if (shot == ShotType.ROUND_SHOT) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED)
-                drawTacticalButton(shapes, btnShotChain, if (shot == ShotType.CHAIN_SHOT) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED)
-                drawTacticalButton(shapes, btnShotGrape, if (shot == ShotType.GRAPE_SHOT) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED)
+                // 3 Tier-1 icon-only Ammunition selector buttons
+                val roundActive = shot == ShotType.ROUND_SHOT
+                val chainActive = shot == ShotType.CHAIN_SHOT
+                val grapeActive = shot == ShotType.GRAPE_SHOT
+                val roundBg = if (roundActive) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED
+                drawTacticalButton(shapes, btnShotRound, roundBg)
+                NavalUiIcons.drawRoundShotIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnShotRound) + hudLayout.tacticalBtnW(btnShotRound) * 0.5f,
+                    centerY,
+                    color = if (roundActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    bgCutout = roundBg,
+                    scale = 1.20f * railScale,
+                )
+                drawTacticalButton(shapes, btnShotChain, if (chainActive) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED)
+                NavalUiIcons.drawChainShotIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnShotChain) + hudLayout.tacticalBtnW(btnShotChain) * 0.5f,
+                    centerY,
+                    color = if (chainActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 1.20f * railScale,
+                )
+                drawTacticalButton(shapes, btnShotGrape, if (grapeActive) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED)
+                NavalUiIcons.drawGrapeShotIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnShotGrape) + hudLayout.tacticalBtnW(btnShotGrape) * 0.5f,
+                    centerY,
+                    color = if (grapeActive) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 1.20f * railScale,
+                )
 
+                // Port & Starboard directional cannon buttons + reload progress bars
                 val portReady = ship != null && ship.portReload <= 0f
                 val stbdReady = ship != null && ship.starboardReload <= 0f
-                val approaching = battle?.grappleApproachActive == true
-                drawTacticalButton(shapes, btnFirePort, if (portReady) GameUiPalette.ACCENT_DANGER else GameUiPalette.SURFACE_ELEVATED)
-                drawTacticalButton(shapes, btnFireStbd, if (stbdReady) GameUiPalette.ACCENT_DANGER else GameUiPalette.SURFACE_ELEVATED)
-                drawTacticalButton(
+                val maxReload = (ship?.record?.shipClass?.reloadSeconds ?: 1f).coerceAtLeast(0.1f)
+                val portBg = if (portReady) GameUiPalette.ACCENT_DANGER else GameUiPalette.SURFACE_ELEVATED
+                val stbdBg = if (stbdReady) GameUiPalette.ACCENT_DANGER else GameUiPalette.SURFACE_ELEVATED
+                drawTacticalButton(shapes, btnFirePort, portBg)
+                if (ship != null && !portReady) {
+                    drawTacticalReloadBar(shapes, btnFirePort, 1f - ship.portReload / maxReload)
+                }
+                NavalUiIcons.drawCannonIcon(
                     shapes,
-                    btnGrappleBoard,
-                    when {
-                        canGrapple -> GameUiPalette.ACCENT_SUCCESS
-                        approaching -> GameUiPalette.ACCENT_WARN
-                        else -> GameUiPalette.SURFACE_ELEVATED
-                    },
+                    hudLayout.tacticalBtnX(btnFirePort) + hudLayout.tacticalBtnW(btnFirePort) * 0.5f,
+                    upperIconY,
+                    facingLeft = true,
+                    ready = portReady,
+                    color = if (portReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+                    bgCutout = portBg,
+                    scale = 1.02f * railScale,
+                )
+
+                drawTacticalButton(shapes, btnFireStbd, stbdBg)
+                if (ship != null && !stbdReady) {
+                    drawTacticalReloadBar(shapes, btnFireStbd, 1f - ship.starboardReload / maxReload)
+                }
+                NavalUiIcons.drawCannonIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnFireStbd) + hudLayout.tacticalBtnW(btnFireStbd) * 0.5f,
+                    upperIconY,
+                    facingLeft = false,
+                    ready = stbdReady,
+                    color = if (stbdReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+                    bgCutout = stbdBg,
+                    scale = 1.02f * railScale,
+                )
+
+                // Tier-1 icon-only Grapple / Board button with pulsing halo when grapple is ready
+                val approaching = battle?.grappleApproachActive == true
+                val grappleBg = when {
+                    canGrapple -> GameUiPalette.ACCENT_SUCCESS
+                    approaching -> GameUiPalette.ACCENT_WARN
+                    else -> GameUiPalette.SURFACE_ELEVATED
+                }
+                if (canGrapple) {
+                    val pulse = if (effectiveReducedMotion) 0.72f else 0.45f + 0.45f * (0.5f + 0.5f * sin(hudPulseTimer * 5.5f))
+                    grapplePulseColor.a = pulse
+                    GameUiPrimitives.drawRoundedRectFilled(
+                        shapes,
+                        hudLayout.tacticalBtnX(btnGrappleBoard) - 2.5f,
+                        hudLayout.tacticalBtnY(btnGrappleBoard) - 2.5f,
+                        hudLayout.tacticalBtnW(btnGrappleBoard) + 5f,
+                        btnGrappleBoard.h + 5f,
+                        10f,
+                        grapplePulseColor,
+                    )
+                }
+                drawTacticalButton(shapes, btnGrappleBoard, grappleBg)
+                NavalUiIcons.drawGrappleHookIcon(
+                    shapes,
+                    hudLayout.tacticalBtnX(btnGrappleBoard) + hudLayout.tacticalBtnW(btnGrappleBoard) * 0.5f,
+                    centerY,
+                    color = if (canGrapple || approaching) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+                    bgCutout = grappleBg,
+                    scale = 1.20f * railScale,
                 )
             }
             GamePhase.DECK_BOARDING -> {
-                val b = engine.boardingState
-                val st = b?.playerStance ?: BoardingStance.CHARGE
-                val by = hudLayout.boardingBtnY(btnStanceCharge)
-                GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.boardingLeftBtnX(btnStanceCharge), by, btnStanceCharge.w, btnStanceCharge.h, 10f, if (st == BoardingStance.CHARGE) GameUiPalette.ACCENT_DANGER else GameUiPalette.SURFACE_ELEVATED)
-                GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.boardingLeftBtnX(btnStanceHold), by, btnStanceHold.w, btnStanceHold.h, 10f, if (st == BoardingStance.HOLD) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED)
-                GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.boardingLeftBtnX(btnStanceVolley), by, btnStanceVolley.w, btnStanceVolley.h, 10f, if (st == BoardingStance.VOLLEY) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED)
-                GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.boardingLeftBtnX(btnStanceRetreat), by, btnStanceRetreat.w, btnStanceRetreat.h, 10f, if (st == BoardingStance.RETREAT) GameUiPalette.TEXT_SECONDARY else GameUiPalette.SURFACE_ELEVATED)
-                val qr = b?.canQuickResolve == true
-                GameUiPrimitives.drawRoundedRectFilled(shapes, hudLayout.boardingRightBtnX(btnQuickResolve), by, btnQuickResolve.w, btnQuickResolve.h, 10f, if (qr) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.SURFACE_ELEVATED)
+                val st = boarding?.playerStance ?: BoardingStance.CHARGE
+                val halfIcon = NavalUiLayout.BUTTON_ICON_W * 0.5f
+                val iconCy = boardingY + btnStanceCharge.h * 0.5f
+
+                val chargeBg = if (st == BoardingStance.CHARGE) GameUiPalette.ACCENT_DANGER else GameUiPalette.SURFACE_ELEVATED
+                val holdBg = if (st == BoardingStance.HOLD) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.SURFACE_ELEVATED
+                val volleyBg = if (st == BoardingStance.VOLLEY) GameUiPalette.ACCENT_WARN else GameUiPalette.SURFACE_ELEVATED
+                val retreatBg = if (st == BoardingStance.RETREAT) GameUiPalette.TEXT_SECONDARY else GameUiPalette.SURFACE_ELEVATED
+                val quickBg = if (quickResolveReady) GameUiPalette.ACCENT_SUCCESS else GameUiPalette.SURFACE_ELEVATED
+
+                GameUiPrimitives.drawRoundedRectFilled(shapes, chargeX, boardingY, btnStanceCharge.w, btnStanceCharge.h, 10f, chargeBg)
+                GameUiPrimitives.drawRoundedRectFilled(shapes, holdX, boardingY, btnStanceHold.w, btnStanceHold.h, 10f, holdBg)
+                GameUiPrimitives.drawRoundedRectFilled(shapes, volleyX, boardingY, btnStanceVolley.w, btnStanceVolley.h, 10f, volleyBg)
+                GameUiPrimitives.drawRoundedRectFilled(shapes, retreatX, boardingY, btnStanceRetreat.w, btnStanceRetreat.h, 10f, retreatBg)
+                GameUiPrimitives.drawRoundedRectFilled(shapes, quickX, boardingY, btnQuickResolve.w, btnQuickResolve.h, 10f, quickBg)
+
+                NavalUiIcons.drawCrossedSwordsIcon(
+                    shapes,
+                    chargeStartX + halfIcon,
+                    iconCy,
+                    if (st == BoardingStance.CHARGE) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 0.88f,
+                )
+                NavalUiIcons.drawShieldIcon(
+                    shapes,
+                    holdStartX + halfIcon,
+                    iconCy,
+                    if (st == BoardingStance.HOLD) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    holdBg,
+                    scale = 0.88f,
+                )
+                NavalUiIcons.drawVolleyBurstIcon(
+                    shapes,
+                    volleyStartX + halfIcon,
+                    iconCy,
+                    if (st == BoardingStance.VOLLEY) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 0.88f,
+                )
+                NavalUiIcons.drawRetreatIcon(
+                    shapes,
+                    retreatStartX + halfIcon,
+                    iconCy,
+                    if (st == BoardingStance.RETREAT) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY,
+                    scale = 0.88f,
+                )
+                NavalUiIcons.drawQuickResolveIcon(
+                    shapes,
+                    quickStartX + halfIcon,
+                    iconCy,
+                    if (quickResolveReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+                    scale = 0.86f,
+                )
             }
             else -> Unit
         }
@@ -544,7 +797,7 @@ class NavalHudAndModals(
         drawSpeedLabel(batch, btnSpeedTwo, "2x", engine.timeScale == 2.0f)
         drawSpeedLabel(batch, btnSpeedFour, "4x", engine.timeScale == 4.0f)
 
-        // Bottom Rail labels
+        // Bottom Rail labels (only Tier 2 icon+label controls draw concise labels)
         when (engine.phase) {
             GamePhase.STRATEGIC_CHART -> {
                 val sel = engine.selectedStrategicSquadron()
@@ -565,11 +818,13 @@ class NavalHudAndModals(
                 val infoX = 16f + hudLayout.hudLeftDx
                 val detachX = hudLayout.chartBtnX(btnChartDetach)
                 val maxInfoW = (detachX - infoX - 10f).coerceAtLeast(120f)
-                val chartBtnCenterY = hudLayout.chartBtnY(btnChartDetach) + btnChartDetach.h * 0.5f
+                val chartBtnY = hudLayout.chartBtnY(btnChartDetach)
+                val chartBtnCenterY = chartBtnY + btnChartDetach.h * 0.5f
+                val chartSubLabelY = chartBtnY + 14f
                 GameUiPrimitives.drawFittedLeftText(batch, sprites.font, layout, sbPrimary, infoX, chartBtnCenterY, 0.64f, maxInfoW, GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "DETACH", detachX + btnChartDetach.w * 0.5f, chartBtnCenterY, 0.60f, btnChartDetach.w - 8f, GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "ATTACH", hudLayout.chartBtnX(btnChartAttach) + btnChartAttach.w * 0.5f, chartBtnCenterY, 0.60f, btnChartAttach.w - 8f, GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "NEXT SQ", hudLayout.chartBtnX(btnChartNextSq) + btnChartNextSq.w * 0.5f, chartBtnCenterY, 0.60f, btnChartNextSq.w - 8f, GameUiPalette.TEXT_PRIMARY)
+                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "DETACH", detachX + btnChartDetach.w * 0.5f, chartSubLabelY, 0.44f, btnChartDetach.w - 10f, GameUiPalette.TEXT_SECONDARY)
+                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "ATTACH", hudLayout.chartBtnX(btnChartAttach) + btnChartAttach.w * 0.5f, chartSubLabelY, 0.44f, btnChartAttach.w - 10f, GameUiPalette.TEXT_SECONDARY)
+                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "NEXT SQ", hudLayout.chartBtnX(btnChartNextSq) + btnChartNextSq.w * 0.5f, chartSubLabelY, 0.44f, btnChartNextSq.w - 10f, GameUiPalette.TEXT_SECONDARY)
                 val shoppeScale = fittedScaleForIconButton(btnChartShoppe.w, "SHOPPE", 0.52f)
                 GameUiPrimitives.drawLeftText(
                     batch,
@@ -584,70 +839,36 @@ class NavalHudAndModals(
             }
             GamePhase.TACTICAL_SEA -> {
                 val ship = engine.selectedTacticalPlayerShip()
-                val trim = ship?.sailTrim ?: SailTrim.BATTLE
-                val shot = ship?.activeShot ?: ShotType.ROUND_SHOT
                 val battle = engine.tacticalBattle
-                var order = SquadronOrder.LINE_AHEAD
-                if (map != null && battle != null) {
-                    for (i in map.squadrons.indices) {
-                        val sq = map.squadrons[i]
-                        if (sq.id == battle.playerSquadronId) {
-                            order = sq.order
-                            break
-                        }
-                    }
-                }
-                val canGrapple = ship != null && battle != null &&
-                    TacticalBroadsideSystem.findGrappleCandidate(battle, ship) != null
-
-                drawTacticalLabel(batch, btnSailFurl, "FURL", 0f, 0.58f, if (trim == SailTrim.FURL) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnSailBattle, "BATTLE", 0f, 0.58f, if (trim == SailTrim.BATTLE) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnSailFull, "FULL", 0f, 0.58f, if (trim == SailTrim.FULL) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnOrderCycle, order.label, 0f, 0.56f, GameUiPalette.TEXT_PRIMARY)
+                val order = resolveActiveOrder(engine)
                 val aiHelm = battle?.aiWingmanHelmEnabled ?: true
-                drawTacticalLabel(batch, btnAiHelm, if (aiHelm) "AI HELM" else "MANUAL", 0f, 0.54f, if (aiHelm) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
 
-                drawTacticalLabel(batch, btnShotRound, "ROUND", 0f, 0.54f, if (shot == ShotType.ROUND_SHOT) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnShotChain, "CHAIN", 0f, 0.54f, if (shot == ShotType.CHAIN_SHOT) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnShotGrape, "GRAPE", 0f, 0.54f, if (shot == ShotType.GRAPE_SHOT) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
+                drawTacticalLabel(batch, btnOrderCycle, order.label, -18f, 0.44f, GameUiPalette.TEXT_SECONDARY)
+                drawTacticalLabel(batch, btnAiHelm, if (aiHelm) "AI HELM" else "MANUAL", -18f, 0.44f, if (aiHelm) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
 
                 val portReady = ship != null && ship.portReload <= 0f
                 val stbdReady = ship != null && ship.starboardReload <= 0f
-                val ammo = ship?.record?.ammo ?: 0
-                sbPrimary.setLength(0)
-                sbPrimary.append(ammo)
-                drawTacticalLabel(batch, btnFirePort, "PORT", 8f, 0.54f, if (portReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnFirePort, sbPrimary, -10f, 0.48f, if (portReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY)
-                drawTacticalLabel(batch, btnFireStbd, "STBD", 8f, 0.54f, if (stbdReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                drawTacticalLabel(batch, btnFireStbd, sbPrimary, -10f, 0.48f, if (stbdReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY)
-                val approaching = battle?.grappleApproachActive == true
-                drawTacticalLabel(
-                    batch,
-                    btnGrappleBoard,
-                    if (approaching) "CLOSING" else "BOARD",
-                    0f,
-                    0.54f,
-                    if (canGrapple || approaching) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
-                )
+                val ammoLabel = ammoCountText(ship?.record?.ammo ?: 0)
+                drawTacticalLabel(batch, btnFirePort, ammoLabel, -17f, 0.48f, if (portReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY)
+                drawTacticalLabel(batch, btnFireStbd, ammoLabel, -17f, 0.48f, if (stbdReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY)
             }
             GamePhase.DECK_BOARDING -> {
-                val b = engine.boardingState
-                val st = b?.playerStance ?: BoardingStance.CHARGE
-                val by = hudLayout.boardingBtnY(btnStanceCharge) + btnStanceCharge.h * 0.5f
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "CHARGE", hudLayout.boardingLeftBtnX(btnStanceCharge) + btnStanceCharge.w * 0.5f, by, 0.62f, btnStanceCharge.w - 10f, if (st == BoardingStance.CHARGE) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "HOLD", hudLayout.boardingLeftBtnX(btnStanceHold) + btnStanceHold.w * 0.5f, by, 0.62f, btnStanceHold.w - 10f, if (st == BoardingStance.HOLD) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "VOLLEY", hudLayout.boardingLeftBtnX(btnStanceVolley) + btnStanceVolley.w * 0.5f, by, 0.62f, btnStanceVolley.w - 10f, if (st == BoardingStance.VOLLEY) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "RETREAT", hudLayout.boardingLeftBtnX(btnStanceRetreat) + btnStanceRetreat.w * 0.5f, by, 0.62f, btnStanceRetreat.w - 10f, if (st == BoardingStance.RETREAT) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
-                GameUiPrimitives.drawFittedCenteredText(
+                val st = boarding?.playerStance ?: BoardingStance.CHARGE
+                val iconAndGap = NavalUiLayout.BUTTON_ICON_W + NavalUiLayout.BUTTON_ICON_GAP
+                val by = boardingY + btnStanceCharge.h * 0.5f
+                GameUiPrimitives.drawLeftText(batch, sprites.font, layout, "CHARGE", chargeStartX + iconAndGap, by, chargeScale, if (st == BoardingStance.CHARGE) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
+                GameUiPrimitives.drawLeftText(batch, sprites.font, layout, "HOLD", holdStartX + iconAndGap, by, holdScale, if (st == BoardingStance.HOLD) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
+                GameUiPrimitives.drawLeftText(batch, sprites.font, layout, "VOLLEY", volleyStartX + iconAndGap, by, volleyScale, if (st == BoardingStance.VOLLEY) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
+                GameUiPrimitives.drawLeftText(batch, sprites.font, layout, "RETREAT", retreatStartX + iconAndGap, by, retreatScale, if (st == BoardingStance.RETREAT) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_PRIMARY)
+                GameUiPrimitives.drawLeftText(
                     batch,
                     sprites.font,
                     layout,
-                    if (b?.canQuickResolve == true) "QUICK RESOLVE" else "TAP DECK ZONES",
-                    hudLayout.boardingRightBtnX(btnQuickResolve) + btnQuickResolve.w * 0.5f,
+                    quickResolveLabel,
+                    quickStartX + iconAndGap,
                     by,
-                    0.56f,
-                    btnQuickResolve.w - 12f,
-                    if (b?.canQuickResolve == true) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
+                    quickScale,
+                    if (quickResolveReady) GameUiPalette.BG_CANVAS else GameUiPalette.TEXT_SECONDARY,
                 )
             }
             else -> Unit
@@ -775,6 +996,18 @@ class NavalHudAndModals(
                 if (unlocked) GameUiPalette.SURFACE_ELEVATED else GameUiPalette.BG_CANVAS,
                 10f,
             )
+            if (unlocked) {
+                val stars = (engine.saveData.campaignStars[def.id] ?: 0).coerceIn(0, 3)
+                for (s in 0 until 3) {
+                    NavalUiIcons.drawStarIcon(
+                        shapes,
+                        row.x + row.w - 50f + s * 16f,
+                        row.centerY + 12f,
+                        if (s < stars) GameUiPalette.ACCENT_WARN else GameUiPalette.BORDER_SUBTLE,
+                        scale = 0.56f,
+                    )
+                }
+            }
         }
         GameUiPrimitives.drawButtonFilled(shapes, btnCampPrevPage, GameUiPalette.SURFACE_ELEVATED, 10f)
         GameUiPrimitives.drawButtonFilled(shapes, btnCampNextPage, GameUiPalette.SURFACE_ELEVATED, 10f)
@@ -809,7 +1042,6 @@ class NavalHudAndModals(
             batch.draw(portrait, row.x + 8f, row.y + 8f, 48f, 48f)
             batch.setColor(1f, 1f, 1f, 1f)
 
-            val stars = engine.saveData.campaignStars[def.id] ?: 0
             val titleCol = if (unlocked) GameUiPalette.TEXT_PRIMARY else GameUiPalette.TEXT_SECONDARY
             sbPrimary.setLength(0)
             sbPrimary.append(def.id).append(". ").append(def.title).append("  -  vs ").append(def.admiral.displayName)
@@ -837,23 +1069,31 @@ class NavalHudAndModals(
                 row.w - 86f,
                 GameUiPalette.TEXT_SECONDARY,
             )
-            sbPrimary.setLength(0)
             if (unlocked) {
-                sbPrimary.append("SET SAIL [").append(stars).append("*]")
+                GameUiPrimitives.drawFittedRightText(
+                    batch,
+                    sprites.font,
+                    layout,
+                    "SET SAIL",
+                    row.x + row.w - 64f,
+                    row.centerY + 12f,
+                    0.56f,
+                    92f,
+                    GameUiPalette.ACCENT_PRIMARY,
+                )
             } else {
-                sbPrimary.append("LOCKED")
+                GameUiPrimitives.drawFittedRightText(
+                    batch,
+                    sprites.font,
+                    layout,
+                    "LOCKED",
+                    row.x + row.w - 14f,
+                    row.centerY + 12f,
+                    0.56f,
+                    148f,
+                    GameUiPalette.TEXT_SECONDARY,
+                )
             }
-            GameUiPrimitives.drawFittedRightText(
-                batch,
-                sprites.font,
-                layout,
-                sbPrimary,
-                row.x + row.w - 14f,
-                row.centerY + 12f,
-                0.56f,
-                148f,
-                if (unlocked) GameUiPalette.ACCENT_PRIMARY else GameUiPalette.TEXT_SECONDARY,
-            )
         }
         GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "PAGE 1", btnCampPrevPage.centerX + 8f, btnCampPrevPage.centerY, 0.64f, btnCampPrevPage.w - 36f, GameUiPalette.TEXT_PRIMARY)
         GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "PAGE 2", btnCampNextPage.centerX - 8f, btnCampNextPage.centerY, 0.64f, btnCampNextPage.w - 36f, GameUiPalette.TEXT_PRIMARY)
@@ -998,17 +1238,25 @@ class NavalHudAndModals(
             shapes, menuStartX + NavalUiLayout.BUTTON_ICON_W * 0.5f, btnOutcomeSecondary.centerY,
             GameUiPalette.TEXT_PRIMARY, GameUiPalette.SURFACE_ELEVATED, scale = 0.88f,
         )
+        if (victory) {
+            val stars = engine.lastVictoryStars.coerceIn(1, 3)
+            for (s in 0 until 3) {
+                NavalUiIcons.drawStarIcon(
+                    shapes,
+                    outcomeCard.centerX + (s - 1) * 34f,
+                    332f,
+                    if (s < stars) GameUiPalette.ACCENT_WARN else GameUiPalette.BORDER_SUBTLE,
+                    scale = 1.12f,
+                )
+            }
+        }
         shapes.end()
 
         batch.begin()
         val heading = if (victory) "VICTORY AT SEA!" else "FLEET LOST"
         GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, heading, outcomeCard.centerX, 404f, 0.94f, outcomeCard.w - 32f, border)
         if (victory) {
-            val stars = engine.lastVictoryStars.coerceIn(1, 3)
-            sbPrimary.setLength(0)
-            sbPrimary.append("ADMIRALTY RATING: ")
-            for (s in 0 until stars) sbPrimary.append('*')
-            GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, sbPrimary, outcomeCard.centerX, 342f, 0.74f, outcomeCard.w - 32f, GameUiPalette.ACCENT_WARN)
+            GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, "ADMIRALTY RATING", outcomeCard.centerX, 366f, 0.62f, outcomeCard.w - 32f, GameUiPalette.ACCENT_WARN)
         }
         GameUiPrimitives.drawFittedCenteredText(batch, sprites.font, layout, engine.lastOutcomeSummary, outcomeCard.centerX, 282f, 0.60f, outcomeCard.w - 32f, GameUiPalette.TEXT_PRIMARY)
         val primaryLabel = when {

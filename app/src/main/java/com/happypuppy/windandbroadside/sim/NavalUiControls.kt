@@ -419,8 +419,31 @@ object NavalUiControls {
         NavalIconControlSpec("hud_speed_pause", NavalControlScreen.HUD_TOP, "Pause fleet clock", NavalControlTier.ICON_ONLY, NavalUiLayout.btnSpeedPause),
         NavalIconControlSpec("hud_menu", NavalControlScreen.HUD_TOP, "Open pause menu", NavalControlTier.ICON_ONLY, NavalUiLayout.btnPauseTop),
 
-        // Strategic chart bottom rail
+        // Strategic chart bottom rail (4 icon-based controls)
+        NavalIconControlSpec("chart_detach", NavalControlScreen.CHART_RAIL, "Detach ship", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnChartDetach),
+        NavalIconControlSpec("chart_attach", NavalControlScreen.CHART_RAIL, "Attach squadron", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnChartAttach),
+        NavalIconControlSpec("chart_next_sq", NavalControlScreen.CHART_RAIL, "Next squadron", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnChartNextSq),
         NavalIconControlSpec("chart_shoppe", NavalControlScreen.CHART_RAIL, "Open options shoppe", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnChartShoppe),
+
+        // Tactical Sea bottom rail (11 icon-based controls)
+        NavalIconControlSpec("tac_sail_furl", NavalControlScreen.TACTICAL_RAIL, "Furl sails", NavalControlTier.ICON_ONLY, NavalUiLayout.btnSailFurl),
+        NavalIconControlSpec("tac_sail_battle", NavalControlScreen.TACTICAL_RAIL, "Battle sails", NavalControlTier.ICON_ONLY, NavalUiLayout.btnSailBattle),
+        NavalIconControlSpec("tac_sail_full", NavalControlScreen.TACTICAL_RAIL, "Full sails", NavalControlTier.ICON_ONLY, NavalUiLayout.btnSailFull),
+        NavalIconControlSpec("tac_order_cycle", NavalControlScreen.TACTICAL_RAIL, "Cycle squadron order", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnOrderCycle),
+        NavalIconControlSpec("tac_ai_helm", NavalControlScreen.TACTICAL_RAIL, "Toggle AI wingman helm", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnAiHelm, hasToggleVisualState = true),
+        NavalIconControlSpec("tac_shot_round", NavalControlScreen.TACTICAL_RAIL, "Select round shot", NavalControlTier.ICON_ONLY, NavalUiLayout.btnShotRound),
+        NavalIconControlSpec("tac_shot_chain", NavalControlScreen.TACTICAL_RAIL, "Select chain shot", NavalControlTier.ICON_ONLY, NavalUiLayout.btnShotChain),
+        NavalIconControlSpec("tac_shot_grape", NavalControlScreen.TACTICAL_RAIL, "Select grape shot", NavalControlTier.ICON_ONLY, NavalUiLayout.btnShotGrape),
+        NavalIconControlSpec("tac_fire_port", NavalControlScreen.TACTICAL_RAIL, "Fire port broadside", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnFirePort),
+        NavalIconControlSpec("tac_fire_stbd", NavalControlScreen.TACTICAL_RAIL, "Fire starboard broadside", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnFireStbd),
+        NavalIconControlSpec("tac_grapple_board", NavalControlScreen.TACTICAL_RAIL, "Grapple and board", NavalControlTier.ICON_ONLY, NavalUiLayout.btnGrappleBoard),
+
+        // Deck Boarding bottom rail (5 icon-based controls)
+        NavalIconControlSpec("board_charge", NavalControlScreen.BOARDING_RAIL, "Charge stance", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnStanceCharge),
+        NavalIconControlSpec("board_hold", NavalControlScreen.BOARDING_RAIL, "Hold stance", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnStanceHold),
+        NavalIconControlSpec("board_volley", NavalControlScreen.BOARDING_RAIL, "Volley stance", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnStanceVolley),
+        NavalIconControlSpec("board_retreat", NavalControlScreen.BOARDING_RAIL, "Retreat stance", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnStanceRetreat),
+        NavalIconControlSpec("board_quick_resolve", NavalControlScreen.BOARDING_RAIL, "Quick resolve boarding", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnQuickResolve),
 
         // Title screen
         NavalIconControlSpec("title_shoppe", NavalControlScreen.TITLE, "Open options shoppe", NavalControlTier.ICON_AND_LABEL, NavalUiLayout.btnTitleShoppe),
@@ -458,7 +481,7 @@ object NavalUiControls {
     )
 
     /**
-     * Complete registry of all 79 interactive controls across every screen/modal/zone
+     * Complete registry of all 80 interactive controls across every screen/modal/zone
      * for automated physical 48dp touch-target and non-overlap verification.
      */
     val ALL_INTERACTIVE_CONTROLS: List<NavalIconControlSpec> = ALL + listOf(
@@ -467,31 +490,6 @@ object NavalUiControls {
         NavalIconControlSpec("hud_speed_one", NavalControlScreen.HUD_TOP, "1x fleet speed", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnSpeedOne),
         NavalIconControlSpec("hud_speed_two", NavalControlScreen.HUD_TOP, "2x fleet speed", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnSpeedTwo),
         NavalIconControlSpec("hud_speed_four", NavalControlScreen.HUD_TOP, "4x fleet speed", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnSpeedFour),
-
-        // Remaining Strategic Chart rail
-        NavalIconControlSpec("chart_detach", NavalControlScreen.CHART_RAIL, "Detach ship", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnChartDetach),
-        NavalIconControlSpec("chart_attach", NavalControlScreen.CHART_RAIL, "Attach squadron", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnChartAttach),
-        NavalIconControlSpec("chart_next_sq", NavalControlScreen.CHART_RAIL, "Next squadron", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnChartNextSq),
-
-        // Tactical Sea rail (11 buttons)
-        NavalIconControlSpec("tac_sail_furl", NavalControlScreen.TACTICAL_RAIL, "Furl sails", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnSailFurl),
-        NavalIconControlSpec("tac_sail_battle", NavalControlScreen.TACTICAL_RAIL, "Battle sails", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnSailBattle),
-        NavalIconControlSpec("tac_sail_full", NavalControlScreen.TACTICAL_RAIL, "Full sails", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnSailFull),
-        NavalIconControlSpec("tac_order_cycle", NavalControlScreen.TACTICAL_RAIL, "Cycle squadron order", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnOrderCycle),
-        NavalIconControlSpec("tac_ai_helm", NavalControlScreen.TACTICAL_RAIL, "Toggle AI wingman helm", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnAiHelm),
-        NavalIconControlSpec("tac_shot_round", NavalControlScreen.TACTICAL_RAIL, "Select round shot", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnShotRound),
-        NavalIconControlSpec("tac_shot_chain", NavalControlScreen.TACTICAL_RAIL, "Select chain shot", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnShotChain),
-        NavalIconControlSpec("tac_shot_grape", NavalControlScreen.TACTICAL_RAIL, "Select grape shot", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnShotGrape),
-        NavalIconControlSpec("tac_fire_port", NavalControlScreen.TACTICAL_RAIL, "Fire port broadside", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnFirePort),
-        NavalIconControlSpec("tac_fire_stbd", NavalControlScreen.TACTICAL_RAIL, "Fire starboard broadside", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnFireStbd),
-        NavalIconControlSpec("tac_grapple_board", NavalControlScreen.TACTICAL_RAIL, "Grapple and board", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnGrappleBoard),
-
-        // Deck Boarding rail (5 buttons)
-        NavalIconControlSpec("board_charge", NavalControlScreen.BOARDING_RAIL, "Charge stance", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnStanceCharge),
-        NavalIconControlSpec("board_hold", NavalControlScreen.BOARDING_RAIL, "Hold stance", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnStanceHold),
-        NavalIconControlSpec("board_volley", NavalControlScreen.BOARDING_RAIL, "Volley stance", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnStanceVolley),
-        NavalIconControlSpec("board_retreat", NavalControlScreen.BOARDING_RAIL, "Retreat stance", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnStanceRetreat),
-        NavalIconControlSpec("board_quick_resolve", NavalControlScreen.BOARDING_RAIL, "Quick resolve boarding", NavalControlTier.TEXT_ONLY, NavalUiLayout.btnQuickResolve),
 
         // Deck Boarding zones (5 zones)
         NavalIconControlSpec("zone_railing", NavalControlScreen.BOARDING_ZONES, "Railing deck zone", NavalControlTier.ZONE, NavalUiLayout.boardingZoneRects.getValue(DeckZone.RAILING)),

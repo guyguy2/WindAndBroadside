@@ -99,11 +99,20 @@ class UiTextFitAndLayoutTest {
             // Reset card (420u card -> 388u; cancel button 176u -> 164u)
             LabelCase("reset_subtitle", "Clears campaign stars & unlocked theaters.", 0.58f, 388f),
             LabelCase("reset_cancel", "CANCEL (SAFE)", 0.66f, 164f),
-            // Tactical rail buttons (w - 8u padding)
-            LabelCase("tac_closing", "CLOSING", 0.54f, NavalUiLayout.btnGrappleBoard.w - 8f),
-            LabelCase("tac_intercept", "INTERCEPT", 0.56f, NavalUiLayout.btnOrderCycle.w - 8f),
-            LabelCase("tac_battle", "BATTLE", 0.58f, NavalUiLayout.btnSailBattle.w - 8f),
-            LabelCase("tac_round", "ROUND", 0.54f, NavalUiLayout.btnShotRound.w - 8f),
+            // Strategic Chart Tier-2 icon+label rail buttons (stacked micro-labels)
+            LabelCase("chart_detach", "DETACH", 0.44f, NavalUiLayout.btnChartDetach.w - 10f),
+            LabelCase("chart_attach", "ATTACH", 0.44f, NavalUiLayout.btnChartAttach.w - 10f),
+            LabelCase("chart_next_sq", "NEXT SQ", 0.44f, NavalUiLayout.btnChartNextSq.w - 10f),
+            // Tactical Sea Tier-2 icon+label rail buttons (stacked micro-labels + ammo count)
+            LabelCase("tac_intercept", "INTERCEPT", 0.44f, NavalUiLayout.btnOrderCycle.w - 8f),
+            LabelCase("tac_ai_helm", "AI HELM", 0.44f, NavalUiLayout.btnAiHelm.w - 8f),
+            LabelCase("tac_manual", "MANUAL", 0.44f, NavalUiLayout.btnAiHelm.w - 8f),
+            LabelCase("tac_ammo_worst", "999", 0.48f, NavalUiLayout.btnFirePort.w - 8f),
+            // Deck Boarding Tier-2 icon+label rail buttons (leading icon + label)
+            LabelCase("board_charge", "CHARGE", 0.54f, NavalUiLayout.btnStanceCharge.w - NavalUiLayout.BUTTON_ICON_W - NavalUiLayout.BUTTON_ICON_GAP - 14f),
+            LabelCase("board_retreat", "RETREAT", 0.54f, NavalUiLayout.btnStanceRetreat.w - NavalUiLayout.BUTTON_ICON_W - NavalUiLayout.BUTTON_ICON_GAP - 14f),
+            LabelCase("board_quick_resolve", "QUICK RESOLVE", 0.54f, NavalUiLayout.btnQuickResolve.w - NavalUiLayout.BUTTON_ICON_W - NavalUiLayout.BUTTON_ICON_GAP - 14f),
+            LabelCase("board_tap_zones", "TAP DECK ZONES", 0.54f, NavalUiLayout.btnQuickResolve.w - NavalUiLayout.BUTTON_ICON_W - NavalUiLayout.BUTTON_ICON_GAP - 14f),
             // Title CTA
             LabelCase("title_campaigns", "CAMPAIGNS (1-10)", 0.72f, NavalUiLayout.btnTitleCampaign.w - 16f),
             // Shoppe system reduced motion

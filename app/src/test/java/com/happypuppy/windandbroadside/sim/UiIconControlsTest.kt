@@ -32,7 +32,7 @@ class UiIconControlsTest {
         val controls = NavalUiControls.ALL
         val ids = controls.map { it.id }
         assertEquals("Control IDs must be unique", ids.size, ids.toSet().size)
-        assertTrue("Registry must cover all screens", controls.size >= 22)
+        assertTrue("Registry must cover all icon-based screens and gameplay rails", controls.size >= 42)
 
         for (spec in controls) {
             val r = spec.bounds
@@ -47,7 +47,7 @@ class UiIconControlsTest {
     fun toggleButtonsDeclareVisualToggleStateAndSiblingControlsMaintain8UnitGap() {
         val toggleIds = NavalUiControls.ALL.filter { it.hasToggleVisualState }.map { it.id }.toSet()
         assertEquals(
-            setOf("shoppe_music", "shoppe_sfx", "shoppe_ambience", "shoppe_haptics", "shoppe_reduced_motion"),
+            setOf("tac_ai_helm", "shoppe_music", "shoppe_sfx", "shoppe_ambience", "shoppe_haptics", "shoppe_reduced_motion"),
             toggleIds,
         )
 
@@ -68,13 +68,101 @@ class UiIconControlsTest {
     }
 
     @Test
+    fun all19GameplayContextualRailControlsAreIconBasedWithNoTextOnlyControlsRemaining() {
+        val railScreens = setOf(
+            NavalControlScreen.CHART_RAIL,
+            NavalControlScreen.TACTICAL_RAIL,
+            NavalControlScreen.BOARDING_RAIL,
+        )
+        val railControls = NavalUiControls.ALL_INTERACTIVE_CONTROLS.filter { it.screen in railScreens }
+        assertEquals("Expected 20 total rail controls (4 chart + 11 tactical + 5 boarding)", 20, railControls.size)
+        assertTrue(
+            "No gameplay rail control may remain TEXT_ONLY",
+            railControls.none { it.tier == NavalControlTier.TEXT_ONLY },
+        )
+
+        val expectedIconOnly = setOf(
+            "tac_sail_furl",
+            "tac_sail_battle",
+            "tac_sail_full",
+            "tac_shot_round",
+            "tac_shot_chain",
+            "tac_shot_grape",
+            "tac_grapple_board",
+        )
+        val actualIconOnly = railControls.filter { it.tier == NavalControlTier.ICON_ONLY }.map { it.id }.toSet()
+        assertEquals(expectedIconOnly, actualIconOnly)
+
+        val expectedIconAndLabel = setOf(
+            "chart_detach",
+            "chart_attach",
+            "chart_next_sq",
+            "chart_shoppe",
+            "tac_order_cycle",
+            "tac_ai_helm",
+            "tac_fire_port",
+            "tac_fire_stbd",
+            "board_charge",
+            "board_hold",
+            "board_volley",
+            "board_retreat",
+            "board_quick_resolve",
+        )
+        val actualIconAndLabel = railControls.filter { it.tier == NavalControlTier.ICON_AND_LABEL }.map { it.id }.toSet()
+        assertEquals(expectedIconAndLabel, actualIconAndLabel)
+
+        val dpPerUnit = 411f / NavalUiLayout.WORLD_H
+        for (spec in railControls) {
+            val r = spec.bounds
+            assertTrue("${spec.id} width ${r.w}u < 64u", r.w >= NavalUiControls.MIN_TOUCH_TARGET)
+            assertTrue("${spec.id} height ${r.h}u < 64u", r.h >= NavalUiControls.MIN_TOUCH_TARGET)
+            assertTrue("${spec.id} physical width < 48dp", r.w * dpPerUnit >= 48.0f)
+            assertTrue("${spec.id} physical height < 48dp", r.h * dpPerUnit >= 48.0f)
+        }
+    }
+
+    @Test
     fun hudAndPagersUseVectorIconsInsteadOfAsciiFallbacksOrMenuText() {
         val hudSrc = resolveFile("src/main/java/com/happypuppy/windandbroadside/ui/NavalHudAndModals.kt").readText()
+        val iconsSrc = resolveFile("src/main/java/com/happypuppy/windandbroadside/ui/NavalUiIcons.kt").readText()
         assertFalse("Top HUD must draw vector pause bars instead of raw '||'", hudSrc.contains("\"||\""))
         assertFalse("Top HUD must draw vector menu icon instead of 'MENU'", hudSrc.contains("\"MENU\""))
         assertFalse("Campaign pager must use chevron instead of '< PAGE 1'", hudSrc.contains("\"< PAGE 1\""))
         assertFalse("Campaign pager must use chevron instead of 'PAGE 2 >'", hudSrc.contains("\"PAGE 2 >\""))
-        assertTrue("HUD must call NavalUiIcons.drawPauseIcon", hudSrc.contains("NavalUiIcons.drawPauseIcon"))
-        assertTrue("HUD must call NavalUiIcons.drawMenuBarsIcon", hudSrc.contains("NavalUiIcons.drawMenuBarsIcon"))
+        assertFalse("Campaign select must draw vector stars instead of ASCII '*'", hudSrc.contains("SET SAIL ["))
+        assertFalse("Outcome modal must draw vector stars instead of ASCII '*'", hudSrc.contains("append('*')"))
+
+        for (removedText in listOf("\"FURL\"", "\"BATTLE\"", "\"FULL\"", "\"ROUND\"", "\"CHAIN\"", "\"GRAPE\"", "\"PORT\"", "\"STBD\"", "\"CLOSING\"", "\"BOARD\"")) {
+            assertFalse("Tactical rail must not render text-only $removedText", hudSrc.contains(removedText))
+        }
+
+        val requiredIconCalls = listOf(
+            "NavalUiIcons.drawPauseIcon",
+            "NavalUiIcons.drawMenuBarsIcon",
+            "NavalUiIcons.drawDetachIcon",
+            "NavalUiIcons.drawAttachIcon",
+            "NavalUiIcons.drawNextSquadronIcon",
+            "NavalUiIcons.drawSailIcon",
+            "NavalUiIcons.drawFormationIcon",
+            "NavalUiIcons.drawHelmIcon",
+            "NavalUiIcons.drawRoundShotIcon",
+            "NavalUiIcons.drawChainShotIcon",
+            "NavalUiIcons.drawGrapeShotIcon",
+            "NavalUiIcons.drawCannonIcon",
+            "NavalUiIcons.drawGrappleHookIcon",
+            "NavalUiIcons.drawCrossedSwordsIcon",
+            "NavalUiIcons.drawShieldIcon",
+            "NavalUiIcons.drawVolleyBurstIcon",
+            "NavalUiIcons.drawRetreatIcon",
+            "NavalUiIcons.drawQuickResolveIcon",
+            "NavalUiIcons.drawStarIcon",
+        )
+        for (call in requiredIconCalls) {
+            assertTrue("HUD must call $call", hudSrc.contains(call))
+        }
+
+        assertFalse("NavalUiIcons must avoid listOf allocations", iconsSrc.contains("listOf("))
+        assertFalse("NavalUiIcons must avoid arrayOf allocations", iconsSrc.contains("arrayOf("))
+        assertFalse("NavalUiIcons must avoid Color(...) allocations", iconsSrc.contains("Color("))
     }
 }
