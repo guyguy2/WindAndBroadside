@@ -8,23 +8,23 @@
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M54,30 a5.5,5.5 0 1 0 0.01,0 Z M54,32.5 a3.0,3.0 0 1 1 -0.01,0 Z" />
+        android:pathData="M54,27 a5.5,5.5 0 1 0 0.01,0 Z M54,29.5 a3.0,3.0 0 1 1 -0.01,0 Z" />
     <!-- Vertical shank & horizontal stock -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
         android:strokeWidth="4.4"
         android:strokeLineCap="round"
-        android:pathData="M54,39 V73 M42,45 H66" />
+        android:pathData="M54,36 V70 M42,42 H66" />
     <!-- Curved anchor flukes -->
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
         android:strokeWidth="4.4"
         android:strokeLineCap="round"
-        android:pathData="M36,59 C38,70 45,75 54,75 C63,75 70,70 72,59" />
+        android:pathData="M36,56 C38,67 45,72 54,72 C63,72 70,67 72,56" />
     <!-- Fluke tips -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M32,61 L37,54 L41,62 Z M76,61 L71,54 L67,62 Z" />
+        android:pathData="M32,58 L37,51 L41,59 Z M76,58 L71,51 L67,59 Z" />
 </vector>
